@@ -6,3 +6,7 @@
 - Braceless `else` also goes on its own line.
 - Prefer empty blocks as `{}`.
 - Do not add comments unless asked.
+
+## Build
+
+- Only build the debug APK (`./gradlew assembleDebug`); do not build the release APK unless explicitly asked.

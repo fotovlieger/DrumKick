@@ -110,7 +110,7 @@ public:
     };
 
     HitGraph() {
-        liveEndMs = viewEndMs = juce::Time::getMillisecondCounterHiRes();
+        liveEndMs = viewEndMs = stoppedEndMs = juce::Time::getMillisecondCounterHiRes();
         visibleScratch.reserve(512);
         lanesScratch.reserve(32);
 
@@ -140,37 +140,46 @@ public:
         }
     }
 
-    void setPaused(bool shouldPause) {
+    void setStopped(bool shouldStop) {
         bool changed = false;
 
-        if (shouldPause) {
-            if (! paused.load(std::memory_order_relaxed)) {
+        if (shouldStop) {
+            if (! stopped.load(std::memory_order_relaxed)) {
                 viewEndMs = juce::Time::getMillisecondCounterHiRes();
-                pausedEndMs = viewEndMs;
-                paused.store(true, std::memory_order_relaxed);
+                stoppedEndMs = viewEndMs;
+                stopped.store(true, std::memory_order_relaxed);
                 changed = true;
             }
         }
         else {
-            if (paused.exchange(false, std::memory_order_relaxed)) {
+            if (stopped.exchange(false, std::memory_order_relaxed)) {
+                {
+                    const juce::SpinLock::ScopedLockType lock(hitLock);
+                    hits.clear();
+                }
+
+                markers.clear();
+                selectedMarkerIds.clear();
+                nextMarkerId = 1;
+                nextMarkerNumber = 1;
                 liveEndMs = viewEndMs = juce::Time::getMillisecondCounterHiRes();
                 changed = true;
             }
         }
 
         if (changed) {
-            if (onPauseChanged)
-                onPauseChanged(shouldPause);
+            if (onStoppedChanged)
+                onStoppedChanged(shouldStop);
 
             repaint();
         }
     }
 
-    bool isPaused() const {
-        return paused.load(std::memory_order_relaxed);
+    bool isStopped() const {
+        return stopped.load(std::memory_order_relaxed);
     }
 
-    std::function<void(bool)> onPauseChanged;
+    std::function<void(bool)> onStoppedChanged;
 
     double getVisibleMs() const { return visibleMs; }
 
@@ -217,7 +226,7 @@ public:
         gridBeatsPerBar = newBeatsPerBar;
         barsMode = shouldShowBars;
 
-        if (paused.load(std::memory_order_relaxed))
+        if (stopped.load(std::memory_order_relaxed))
             repaint();
     }
 
@@ -415,6 +424,9 @@ public:
         };
 
         const auto drawSolidLine = [&](float x, juce::Colour colour) {
+            if (x < graphX || x > graphX + graphW)
+                return;
+
             g.setColour(colour);
             g.drawVerticalLine(juce::roundToInt(x), graphTop, axisY);
         };
@@ -576,12 +588,54 @@ public:
         const float intervalFontSize = rowH >= 28.0f ? 10.0f : 9.0f;
         const juce::Font intervalFont { juce::FontOptions(intervalFontSize) };
 
+        const auto drawIntervalLabel = [&](float x1, float x2, double deltaMs, float y,
+                                           juce::Colour arrowColour, juce::Colour textColour) {
+            if (deltaMs <= 0.0)
+                return;
+
+            if (x1 < graphX + 2.0f || x2 > graphX + graphW - 2.0f)
+                return;
+
+            const juce::String text = intervalText(deltaMs);
+            const float textW = juce::GlyphArrangement::getStringWidth(intervalFont, text);
+            const float gap = x2 - x1;
+            const float lineClear = 4.0f;
+            const float minArrow = 7.0f;
+            const float labelPad = 5.0f;
+            const float need = textW + 2.0f * labelPad + 2.0f * minArrow + 2.0f * lineClear;
+
+            if (gap < need)
+                return;
+
+            const float midX = (x1 + x2) * 0.5f;
+            const float labelLeft = midX - textW * 0.5f;
+            const float labelRight = midX + textW * 0.5f;
+            const float leftArrowEnd = x1 + lineClear;
+            const float rightArrowEnd = x2 - lineClear;
+            const float leftArrowStart = labelLeft - labelPad;
+            const float rightArrowStart = labelRight + labelPad;
+
+            if (leftArrowStart - leftArrowEnd < minArrow || rightArrowEnd - rightArrowStart < minArrow)
+                return;
+
+            g.setColour(arrowColour);
+            drawArrow(leftArrowStart, leftArrowEnd, true, y);
+            drawArrow(rightArrowStart, rightArrowEnd, false, y);
+
+            g.setColour(juce::Colour(0xff15171c));
+            g.fillRect(juce::Rectangle<float>(labelLeft - 2.0f, y - 7.0f, textW + 4.0f, 14.0f));
+            g.setColour(textColour);
+            g.setFont(intervalFont);
+            g.drawText(text, juce::roundToInt(labelLeft), juce::roundToInt(y - 7.0f),
+                       juce::jmax(1, juce::roundToInt(textW) + 1), 14, juce::Justification::centred);
+        };
+
         markerLabelBounds.assign(markers.size(), {});
 
         for (size_t i = 0; i < markers.size(); ++i) {
             const float x = drumkick::timeToX(markers[i].timeMs, viewEndMs, visibleMs, graphX, graphW);
 
-            if (x < graphX - 2.0f || x > graphX + graphW + 2.0f)
+            if (x < graphX || x > graphX + graphW)
                 continue;
 
             const bool selected = isMarkerSelected(i);
@@ -595,7 +649,7 @@ public:
             const float boxH = 15.0f;
             const float boxX = juce::jlimit(graphX, juce::jmax(graphX, graphX + graphW - boxW), x - boxW * 0.5f);
             const juce::Rectangle<float> box(boxX, axisY + 19.0f, boxW, boxH);
-            markerLabelBounds[i] = box;
+            markerLabelBounds[i] = box.expanded(7.0f, 6.0f);
 
             g.setColour(selected ? juce::Colour(0xff3a2c12) : juce::Colour(0xff20242c));
             g.fillRoundedRectangle(box, 3.0f);
@@ -607,50 +661,37 @@ public:
         }
 
         for (size_t i = 0; i + 1 < markers.size(); ++i) {
-            const double deltaMs = markers[i + 1].timeMs - markers[i].timeMs;
-
-            if (deltaMs <= 0.0)
-                continue;
-
             const float x1 = drumkick::timeToX(markers[i].timeMs, viewEndMs, visibleMs, graphX, graphW);
             const float x2 = drumkick::timeToX(markers[i + 1].timeMs, viewEndMs, visibleMs, graphX, graphW);
+            drawIntervalLabel(x1, x2, markers[i + 1].timeMs - markers[i].timeMs, axisY - 8.0f,
+                              juce::Colour(0xff9aa6ba), juce::Colour(0xfff2f5fa));
+        }
 
-            if (x1 < graphX + 2.0f || x2 > graphX + graphW - 2.0f)
-                continue;
+        if (selectedMarkerIds.size() == 2) {
+            int first = -1;
+            int second = -1;
 
-            const juce::String text = intervalText(deltaMs);
-            const float textW = juce::GlyphArrangement::getStringWidth(intervalFont, text);
-            const float gap = x2 - x1;
-            const float lineClear = 4.0f;
-            const float minArrow = 7.0f;
-            const float labelPad = 5.0f;
-            const float need = textW + 2.0f * labelPad + 2.0f * minArrow + 2.0f * lineClear;
+            for (size_t i = 0; i < markers.size(); ++i) {
+                if (! isMarkerSelected(i))
+                    continue;
 
-            if (gap < need)
-                continue;
+                if (first < 0) {
+                    first = static_cast<int>(i);
+                }
+                else {
+                    second = static_cast<int>(i);
+                    break;
+                }
+            }
 
-            const float y = axisY - 8.0f;
-            const float midX = (x1 + x2) * 0.5f;
-            const float labelLeft = midX - textW * 0.5f;
-            const float labelRight = midX + textW * 0.5f;
-            const float leftArrowEnd = x1 + lineClear;
-            const float rightArrowEnd = x2 - lineClear;
-            const float leftArrowStart = labelLeft - labelPad;
-            const float rightArrowStart = labelRight + labelPad;
-
-            if (leftArrowStart - leftArrowEnd < minArrow || rightArrowEnd - rightArrowStart < minArrow)
-                continue;
-
-            g.setColour(juce::Colour(0xff9aa6ba));
-            drawArrow(leftArrowStart, leftArrowEnd, true, y);
-            drawArrow(rightArrowStart, rightArrowEnd, false, y);
-
-            g.setColour(juce::Colour(0xff15171c));
-            g.fillRect(juce::Rectangle<float>(labelLeft - 2.0f, y - 7.0f, textW + 4.0f, 14.0f));
-            g.setColour(juce::Colour(0xfff2f5fa));
-            g.setFont(intervalFont);
-            g.drawText(text, juce::roundToInt(labelLeft), juce::roundToInt(y - 7.0f),
-                       juce::jmax(1, juce::roundToInt(textW) + 1), 14, juce::Justification::centred);
+            if (first >= 0 && second >= 0) {
+                const auto& a = markers[static_cast<size_t>(first)];
+                const auto& b = markers[static_cast<size_t>(second)];
+                const float x1 = drumkick::timeToX(a.timeMs, viewEndMs, visibleMs, graphX, graphW);
+                const float x2 = drumkick::timeToX(b.timeMs, viewEndMs, visibleMs, graphX, graphW);
+                drawIntervalLabel(x1, x2, b.timeMs - a.timeMs, axisY - 8.0f - rowH / 3.0f,
+                                  juce::Colour(0xffffd166), juce::Colour(0xffffd166));
+            }
         }
 
         {
@@ -808,8 +849,8 @@ public:
 
             didPan = true;
 
-            if (! paused.load(std::memory_order_relaxed))
-                setPaused(true);
+            if (! stopped.load(std::memory_order_relaxed))
+                setStopped(true);
         }
 
         panByPixels(dx);
@@ -860,7 +901,7 @@ public:
 
 private:
     void tick(double frameMs) {
-        if (paused.load(std::memory_order_relaxed))
+        if (stopped.load(std::memory_order_relaxed))
             return;
 
         liveEndMs = frameMs;
@@ -1068,7 +1109,7 @@ private:
     }
 
     void openMarkerDialog(int index) {
-        if (index < 0 || index >= static_cast<int>(markers.size()))
+        if (index < 0 || index >= static_cast<int>(markers.size()) || markerDialog != nullptr)
             return;
 
         auto window = std::make_unique<juce::AlertWindow>("Edit marker", "Marker label",
@@ -1228,12 +1269,12 @@ private:
                                                            * pinchStartDist / dist);
         double newEnd = liveEndMs;
 
-        if (paused.load(std::memory_order_relaxed)) {
+        if (stopped.load(std::memory_order_relaxed)) {
             newEnd = drumkick::zoomViewEndMs(pinchStartViewEndMs,
                                              pinchStartVisibleMs,
                                              newVisible,
                                              pinchStartTimeMs);
-            newEnd = drumkick::clampViewEndMs(newEnd, newVisible, pausedEndMs);
+            newEnd = drumkick::clampViewEndMs(newEnd, newVisible, stoppedEndMs);
         }
 
         visibleMs = newVisible;
@@ -1244,7 +1285,7 @@ private:
     void panByPixels(float dx) {
         const auto geometry = getGeometry();
         const double deltaMs = static_cast<double>(dx) / geometry.getWidth() * visibleMs;
-        viewEndMs = drumkick::clampViewEndMs(viewEndMs - deltaMs, visibleMs, pausedEndMs);
+        viewEndMs = drumkick::clampViewEndMs(viewEndMs - deltaMs, visibleMs, stoppedEndMs);
         repaint();
     }
 
@@ -1266,7 +1307,7 @@ private:
 
     double viewEndMs = 0.0;
     double liveEndMs = 0.0;
-    double pausedEndMs = 0.0;
+    double stoppedEndMs = 0.0;
     double visibleMs = drumkick::defaultVisibleMs;
     double lastPruneMs = 0.0;
 
@@ -1275,7 +1316,7 @@ private:
     int gridBeatsPerBar = drumkick::beatsPerBar;
     bool barsMode = true;
 
-    std::atomic<bool> paused { false };
+    std::atomic<bool> stopped { true };
 
     std::map<int, juce::Point<float>> touches;
     float pinchStartDist = 1.0f;
@@ -1400,7 +1441,7 @@ public:
             if (settings != nullptr)
                 settings->setValue("bpm", bpmSlider.getValue());
             updateGraphGrid();
-            if (graph.isPaused())
+            if (graph.isStopped())
                 graph.repaint();
         };
         bpmSlider.onDragEnd = [this] {
@@ -1415,13 +1456,13 @@ public:
         metroButton.onClick = [this] { toggleMetronome(); };
         addAndMakeVisible(metroButton);
 
-        pauseButton.setButtonText("Pause");
-        pauseButton.onClick = [this] {
-            graph.setPaused(! graph.isPaused());
+        startButton.setButtonText("Start");
+        startButton.onClick = [this] {
+            graph.setStopped(! graph.isStopped());
         };
-        addAndMakeVisible(pauseButton);
+        addAndMakeVisible(startButton);
 
-        graph.onPauseChanged = [this](bool pausedNow) { handlePauseChanged(pausedNow); };
+        graph.onStoppedChanged = [this](bool stoppedNow) { handleStoppedChanged(stoppedNow); };
 
         metro.beatsPerBar.store(savedMeter, std::memory_order_relaxed);
         meterButton.setButtonText(savedMeter == 4 ? "4/4" : "3/4");
@@ -1435,7 +1476,7 @@ public:
             }
             repaint(beatArea);
             updateGraphGrid();
-            if (graph.isPaused())
+            if (graph.isStopped())
                 graph.repaint();
         };
         addAndMakeVisible(meterButton);
@@ -1494,7 +1535,7 @@ public:
             timelineOriginRenderMs = newOrigin - currentLatencyMs;
             updateGraphGrid();
 
-            if (graph.isPaused())
+            if (graph.isStopped())
                 graph.repaint();
         };
 
@@ -1586,7 +1627,7 @@ public:
         top.removeFromLeft(4);
         beatArea = top.removeFromLeft(100);
         top.removeFromLeft(6);
-        pauseButton.setBounds(top.removeFromLeft(76).reduced(0, 8));
+        startButton.setBounds(top.removeFromLeft(76).reduced(0, 8));
         top.removeFromLeft(6);
         meterButton.setBounds(top.removeFromLeft(48).reduced(0, 8));
         top.removeFromLeft(6);
@@ -1680,7 +1721,7 @@ public:
 
 private:
     void recordHit(int note, double hitMs) {
-        if (graph.isPaused())
+        if (graph.isStopped())
             return;
 
         graph.addHit(note, hitMs);
@@ -1707,10 +1748,10 @@ private:
         clickFreq = 1100.0f;
     }
 
-    void updatePauseButton() {
-        const auto text = graph.isPaused() ? juce::String("Resume") : juce::String("Pause");
-        if (pauseButton.getButtonText() != text)
-            pauseButton.setButtonText(text);
+    void updateStartButton() {
+        const auto text = graph.isStopped() ? juce::String("Start") : juce::String("Stop");
+        if (startButton.getButtonText() != text)
+            startButton.setButtonText(text);
     }
 
     void setMetronomeRunning(bool shouldRun) {
@@ -1739,27 +1780,27 @@ private:
     }
 
     void toggleMetronome() {
-        if (graph.isPaused())
+        if (graph.isStopped())
             return;
 
         setMetronomeRunning(! metro.running.load(std::memory_order_relaxed));
     }
 
-    void handlePauseChanged(bool pausedNow) {
-        if (pausedNow) {
-            metronomeWasRunningBeforePause = metro.running.load(std::memory_order_relaxed);
+    void handleStoppedChanged(bool stoppedNow) {
+        if (stoppedNow) {
+            metronomeWasRunningBeforeStop = metro.running.load(std::memory_order_relaxed);
 
-            if (metronomeWasRunningBeforePause)
+            if (metronomeWasRunningBeforeStop)
                 setMetronomeRunning(false);
         }
         else {
-            if (metronomeWasRunningBeforePause)
+            if (metronomeWasRunningBeforeStop)
                 setMetronomeRunning(true);
 
-            metronomeWasRunningBeforePause = false;
+            metronomeWasRunningBeforeStop = false;
         }
 
-        updatePauseButton();
+        updateStartButton();
     }
 
     struct OpenMidiInput {
@@ -1830,7 +1871,7 @@ private:
         updateGraphGrid();
 
         repaint(beatArea);
-        updatePauseButton();
+        updateStartButton();
 
         const double zoomNow = graph.getVisibleMs();
         if (std::abs(zoomNow - lastSavedZoom) > 0.5) {
@@ -1993,8 +2034,8 @@ private:
         int loadedMeter = 4;
         bool loadedBars = true;
 
-        if (! graph.isPaused())
-            graph.setPaused(true);
+        if (! graph.isStopped())
+            graph.setStopped(true);
 
         if (! graph.loadSession(text, loadedBpm, loadedMeter, loadedBars)) {
             juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
@@ -2020,7 +2061,7 @@ private:
         updateGraphGrid();
         repaint(beatArea);
         graph.repaint();
-        updatePauseButton();
+        updateStartButton();
     }
 
     void updateGraphGrid() {
@@ -2038,7 +2079,7 @@ private:
     juce::Label bpmLabel;
     juce::Slider bpmSlider;
     MetronomeButton metroButton;
-    juce::TextButton pauseButton;
+    juce::TextButton startButton;
     juce::TextButton meterButton;
     juce::TextButton axisButton;
     juce::TextButton resetButton;
@@ -2056,7 +2097,7 @@ private:
     double lastSavedZoom = drumkick::defaultVisibleMs;
     std::vector<int> lastSavedLanes;
     bool barsMode = true;
-    bool metronomeWasRunningBeforePause = false;
+    bool metronomeWasRunningBeforeStop = false;
 
     MetroState metro;
     std::atomic<bool> restartFlag { true };
@@ -2086,6 +2127,15 @@ public:
 
     void shutdown() override {
         mainWindow = nullptr;
+    }
+
+    bool backButtonPressed() override {
+        if (auto* modal = juce::Component::getCurrentlyModalComponent()) {
+            modal->exitModalState(0);
+            return true;
+        }
+
+        return false;
     }
 
     void systemRequestedQuit() override {

@@ -135,6 +135,16 @@ int main() {
         assert(parseLanes("38,junk,999,-5,38,36") == std::vector<int>({ 38, 36 }));
     }
 
+    // Interval formatting: always numeric with three decimals.
+    assert(formatSecondsInterval(500.0) == "0.500");
+    assert(formatSecondsInterval(250.0) == "0.250");
+    assert(formatSecondsInterval(2000.0) == "2.000");
+    assert(formatNoteInterval(500.0, 500.0) == "1.000");
+    assert(formatNoteInterval(250.0, 500.0) == "0.500");
+    assert(formatNoteInterval(125.0, 500.0) == "0.250");
+    assert(formatNoteInterval(750.0, 500.0) == "1.500");
+    assert(formatNoteInterval(330.0, 500.0) == "0.660");
+
     std::cout << "DrumKick logic tests passed\n";
     return 0;
 }

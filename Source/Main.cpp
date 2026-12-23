@@ -15,7 +15,7 @@
 #endif
 
 #ifndef JUCE_APPLICATION_VERSION_STRING
- #define JUCE_APPLICATION_VERSION_STRING "0.1.11"
+ #define JUCE_APPLICATION_VERSION_STRING "0.1.13"
 #endif
 
 namespace {
@@ -27,6 +27,58 @@ namespace {
         if (note >= 51 && note <= 59) return juce::Colour(0xffb07dff);        // cymbals / perc
         return juce::Colour(0xffa0a6b0);
     }
+
+    class MetronomeButton : public juce::Button {
+    public:
+        MetronomeButton() : juce::Button("Metronome") {}
+
+        void paintButton(juce::Graphics& g, bool shouldDrawButtonAsHighlighted,
+                         bool shouldDrawButtonAsDown) override {
+            const auto bounds = getLocalBounds().toFloat().reduced(0.0f, 2.0f);
+            const bool active = getToggleState();
+            auto background = active ? juce::Colour(0xff2e4a6b) : juce::Colour(0xff242832);
+
+            if (shouldDrawButtonAsDown)
+                background = background.brighter(0.15f);
+            else if (shouldDrawButtonAsHighlighted)
+                background = background.brighter(0.08f);
+
+            g.setColour(background);
+            g.fillRoundedRectangle(bounds, 4.0f);
+            g.setColour(active ? juce::Colour(0xff6fb6ff) : juce::Colour(0xff8b93a3));
+            g.drawRoundedRectangle(bounds, 4.0f, 1.2f);
+
+            const float cx = bounds.getCentreX();
+            const float cy = bounds.getCentreY();
+            const float bodyW = juce::jmin(bounds.getWidth() * 0.42f, bounds.getHeight() * 0.5f);
+            const float bodyH = bounds.getHeight() * 0.62f;
+            const auto iconColour = active ? juce::Colour(0xffffffff) : juce::Colour(0xffc3c9d4);
+            g.setColour(iconColour);
+
+            juce::Path body;
+            body.startNewSubPath(cx - bodyW * 0.62f, cy + bodyH * 0.5f);
+            body.lineTo(cx - bodyW * 0.26f, cy - bodyH * 0.5f);
+            body.lineTo(cx + bodyW * 0.26f, cy - bodyH * 0.5f);
+            body.lineTo(cx + bodyW * 0.62f, cy + bodyH * 0.5f);
+            body.closeSubPath();
+            g.strokePath(body, juce::PathStrokeType(1.6f, juce::PathStrokeType::curved,
+                                                    juce::PathStrokeType::rounded));
+
+            const float topX = cx;
+            const float topY = cy - bodyH * 0.42f;
+            const float swing = bodyW * 0.35f;
+            const float bottomY = cy + bodyH * 0.22f;
+            g.drawLine(topX, topY, topX + swing, bottomY, 1.6f);
+
+            const float weightT = 0.62f;
+            const float wx = topX + swing * weightT;
+            const float wy = topY + (bottomY - topY) * weightT;
+            g.fillEllipse(wx - 2.8f, wy - 2.8f, 5.6f, 5.6f);
+
+            g.drawLine(cx - bodyW * 0.75f, cy + bodyH * 0.5f,
+                       cx + bodyW * 0.75f, cy + bodyH * 0.5f, 1.6f);
+        }
+    };
 
     juce::PropertiesFile::Options makeSettingsOptions() {
         juce::PropertiesFile::Options options;
@@ -184,6 +236,9 @@ public:
                     visibleScratch.push_back(hit);
         }
 
+        std::sort(visibleScratch.begin(), visibleScratch.end(),
+                  [](const Hit& a, const Hit& b) { return a.timeMs < b.timeMs; });
+
         const float maxLaneHeight = getMaxLaneHeightPx();
         const float rowH = lanesScratch.empty()
                                ? 0.0f
@@ -296,7 +351,7 @@ public:
                     drawSolidLine(x, colourBarLine);
 
                     if (((b % labelStep) + labelStep) % labelStep == 0)
-                        drawLabel(x, juce::String(b + 1), juce::Colour(0xff9aa3b2));
+                        drawLabel(x, juce::String(b + 1), juce::Colour(0xffe6eaf0));
                 }
             }
         }
@@ -323,7 +378,7 @@ public:
 
                     if (((k % labelStep) + labelStep) % labelStep == 0) {
                         const double seconds = static_cast<double>(k) * tickMs / 1000.0;
-                        drawLabel(x, juce::String(seconds, decimals) + "s", juce::Colour(0xff9aa3b2));
+                        drawLabel(x, juce::String(seconds, decimals) + "s", juce::Colour(0xffe6eaf0));
                     }
                 }
             }
@@ -372,6 +427,77 @@ public:
             g.reduceClipRegion(geometry.toNearestInt());
 
             const float radius = 3.2f;
+            const float intervalFontSize = rowH >= 28.0f ? 10.0f : 9.0f;
+            const juce::Font intervalFont { juce::FontOptions(intervalFontSize) };
+
+            lastHitTimeScratch.assign(lanesScratch.size(), -1.0);
+            lastHitXScratch.assign(lanesScratch.size(), 0.0f);
+
+            const auto drawArrow = [&](float fromX, float toX, bool pointsLeft, float y) {
+                g.drawLine(fromX, y, toX, y, 1.2f);
+                const float dir = pointsLeft ? 1.0f : -1.0f;
+                g.drawLine(toX, y, toX + dir * 3.5f, y - 2.5f, 1.2f);
+                g.drawLine(toX, y, toX + dir * 3.5f, y + 2.5f, 1.2f);
+            };
+
+            for (const auto& hit : visibleScratch) {
+                const int row = rowForNote[static_cast<size_t>(hit.note)];
+                if (row < 0)
+                    continue;
+
+                const float x = drumkick::timeToX(hit.timeMs, viewEndMs, visibleMs, graphX, graphW);
+                if (x < graphX - radius || x > graphX + graphW + radius)
+                    continue;
+
+                const float y = graphTop + static_cast<float>(row) * rowH + rowH * 0.5f;
+
+                double& lastTime = lastHitTimeScratch[static_cast<size_t>(row)];
+                float& lastX = lastHitXScratch[static_cast<size_t>(row)];
+
+                if (lastTime >= 0.0) {
+                    const double deltaMs = hit.timeMs - lastTime;
+
+                    if (deltaMs > 0.0 && lastX >= graphX + radius && x <= graphX + graphW - radius) {
+                        const juce::String text = barsMode
+                                                      ? juce::String(drumkick::formatNoteInterval(deltaMs, beatMsSafe))
+                                                      : juce::String(drumkick::formatSecondsInterval(deltaMs));
+                        const float textW = juce::GlyphArrangement::getStringWidth(intervalFont, text);
+                        const float gap = x - lastX;
+                        const float dotClear = radius + 4.0f;
+                        const float minArrow = 7.0f;
+                        const float labelPad = 5.0f;
+                        const float need = textW + 2.0f * labelPad + 2.0f * minArrow + 2.0f * dotClear;
+
+                        if (gap >= need) {
+                            const float midX = (lastX + x) * 0.5f;
+                            const float labelLeft = midX - textW * 0.5f;
+                            const float labelRight = midX + textW * 0.5f;
+                            const float leftArrowEnd = lastX + dotClear;
+                            const float rightArrowEnd = x - dotClear;
+                            const float leftArrowStart = labelLeft - labelPad;
+                            const float rightArrowStart = labelRight + labelPad;
+
+                            if (leftArrowStart - leftArrowEnd >= minArrow
+                                && rightArrowEnd - rightArrowStart >= minArrow) {
+                                g.setColour(juce::Colour(0xff9aa6ba));
+                                drawArrow(leftArrowStart, leftArrowEnd, true, y);
+                                drawArrow(rightArrowStart, rightArrowEnd, false, y);
+
+                                g.setColour(juce::Colour(0xff15171c));
+                                g.fillRect(juce::Rectangle<float>(labelLeft - 2.0f, y - 7.0f, textW + 4.0f, 14.0f));
+                                g.setColour(juce::Colour(0xfff2f5fa));
+                                g.setFont(intervalFont);
+                                g.drawText(text, juce::roundToInt(labelLeft), juce::roundToInt(y - 7.0f),
+                                           juce::jmax(1, juce::roundToInt(textW) + 1), 14,
+                                           juce::Justification::centred);
+                            }
+                        }
+                    }
+                }
+
+                lastTime = hit.timeMs;
+                lastX = x;
+            }
 
             for (const auto& hit : visibleScratch) {
                 const int row = rowForNote[static_cast<size_t>(hit.note)];
@@ -638,6 +764,8 @@ private:
     std::vector<int> lanes;
     std::vector<Hit> visibleScratch;
     std::vector<int> lanesScratch;
+    std::vector<double> lastHitTimeScratch;
+    std::vector<float> lastHitXScratch;
 
     double viewEndMs = 0.0;
     double liveEndMs = 0.0;
@@ -779,9 +907,11 @@ public:
             if (settings != nullptr)
                 settings->saveIfNeeded();
         };
+        bpmSlider.setColour(juce::Slider::backgroundColourId, juce::Colour(0xff3c4454));
+        bpmSlider.setColour(juce::Slider::trackColourId, juce::Colour(0xff4db8ff));
+        bpmSlider.setColour(juce::Slider::thumbColourId, juce::Colour(0xff4db8ff));
         addAndMakeVisible(bpmSlider);
 
-        metroButton.setButtonText("Start metro");
         metroButton.onClick = [this] { toggleMetronome(); };
         addAndMakeVisible(metroButton);
 
@@ -926,7 +1056,7 @@ public:
         auto area = getLocalBounds().reduced(12);
 
         auto top = area.removeFromTop(48);
-        const int sliderWidth = juce::jlimit(118, 340, top.getWidth() - 578);
+        const int sliderWidth = juce::jlimit(118, 340, top.getWidth() - 514);
         bpmLabel.setBounds(top.removeFromLeft(34));
 
         auto sliderArea = top.removeFromLeft(sliderWidth);
@@ -935,7 +1065,7 @@ public:
         bpmSlider.setBounds(sliderArea.reduced(0, 8));
 
         top.removeFromLeft(8);
-        metroButton.setBounds(top.removeFromLeft(128).reduced(0, 8));
+        metroButton.setBounds(top.removeFromLeft(64).reduced(0, 8));
         top.removeFromLeft(4);
         beatArea = top.removeFromLeft(100);
         top.removeFromLeft(6);
@@ -1071,14 +1201,14 @@ private:
             metro.runStartMs.store(0.0, std::memory_order_relaxed);
             restartFlag.store(true, std::memory_order_relaxed);
             metro.running.store(true, std::memory_order_relaxed);
-            metroButton.setButtonText("Stop metro");
         }
         else {
             metro.running.store(false, std::memory_order_relaxed);
             metro.beat.store(-1, std::memory_order_relaxed);
             metro.lastBeatMs.store(0.0, std::memory_order_relaxed);
-            metroButton.setButtonText("Start metro");
         }
+
+        metroButton.setToggleState(shouldRun, juce::dontSendNotification);
 
         {
             const juce::SpinLock::ScopedLockType lock(timingLock);
@@ -1278,7 +1408,7 @@ private:
     juce::Label versionLabel;
     juce::Label bpmLabel;
     juce::Slider bpmSlider;
-    juce::TextButton metroButton;
+    MetronomeButton metroButton;
     juce::TextButton pauseButton;
     juce::TextButton meterButton;
     juce::TextButton axisButton;

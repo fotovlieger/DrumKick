@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <functional>
 #include <string>
 #include <vector>
@@ -132,6 +133,21 @@ namespace drumkick {
         }
 
         return result;
+    }
+
+    inline std::string formatSecondsInterval(double deltaMs) {
+        char buffer[32];
+        std::snprintf(buffer, sizeof(buffer), "%.3f", deltaMs / 1000.0);
+        return buffer;
+    }
+
+    inline std::string formatNoteInterval(double deltaMs, double beatMs) {
+        if (beatMs <= 0.0 || deltaMs <= 0.0)
+            return {};
+
+        char buffer[32];
+        std::snprintf(buffer, sizeof(buffer), "%.3f", deltaMs / beatMs);
+        return buffer;
     }
 
     struct TimingStats {

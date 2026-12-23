@@ -1,0 +1,176 @@
+#pragma once
+
+#include <cmath>
+#include <string>
+
+namespace drumkick
+{
+    inline constexpr int beatsPerBar = 4;
+    inline constexpr double bufferMs = 120000.0;
+    inline constexpr double minVisibleMs = 500.0;
+    inline constexpr double maxVisibleMs = 120000.0;
+    inline constexpr double defaultVisibleMs = 5000.0;
+
+    inline double clampBpm(double bpm)
+    {
+        return bpm < 20.0 ? 20.0 : (bpm > 400.0 ? 400.0 : bpm);
+    }
+
+    inline double samplesPerBeat(double bpm, double sampleRate)
+    {
+        return 60.0 / clampBpm(bpm) * sampleRate;
+    }
+
+    inline bool isDownbeat(int beatIndex, int beatsPerBarCount = beatsPerBar)
+    {
+        return beatsPerBarCount > 0 && beatIndex % beatsPerBarCount == 0;
+    }
+
+    // Maps a hit at hitMs onto a rolling graph whose right edge is nowMs.
+    inline float timeToX(double hitMs, double nowMs, double windowMs, float graphX, float graphW)
+    {
+        const double age = nowMs - hitMs;
+        return graphX + graphW - static_cast<float>(age / windowMs * graphW);
+    }
+
+    inline bool isHitVisible(double hitMs, double nowMs, double windowMs)
+    {
+        const double age = nowMs - hitMs;
+        return age >= 0.0 && age <= windowMs;
+    }
+
+    inline double clampVisibleMs(double visibleMs)
+    {
+        return visibleMs < minVisibleMs ? minVisibleMs
+                                        : (visibleMs > maxVisibleMs ? maxVisibleMs : visibleMs);
+    }
+
+    // Returns the right edge that keeps focalTimeMs at the same screen x while zooming.
+    inline double zoomViewEndMs(double oldViewEndMs, double oldVisibleMs, double newVisibleMs, double focalTimeMs)
+    {
+        const double fraction = (focalTimeMs - (oldViewEndMs - oldVisibleMs)) / oldVisibleMs;
+        return focalTimeMs + (1.0 - fraction) * newVisibleMs;
+    }
+
+    inline double clampViewEndMs(double viewEndMs, double visibleMs, double latestEndMs)
+    {
+        const double minEnd = latestEndMs - bufferMs + visibleMs;
+        return viewEndMs < minEnd ? minEnd : (viewEndMs > latestEndMs ? latestEndMs : viewEndMs);
+    }
+
+    inline double niceTickMs(double visibleMs)
+    {
+        static constexpr double steps[] = {
+            10.0, 20.0, 50.0, 100.0, 200.0, 250.0, 500.0,
+            1000.0, 2000.0, 5000.0, 10000.0, 15000.0, 30000.0, 60000.0
+        };
+
+        for (const double step : steps)
+            if (visibleMs / step <= 8.0)
+                return step;
+
+        return 60000.0;
+    }
+
+    inline double nearestBeatOffsetMs(double hitMs, double referenceBeatMs, double periodMs)
+    {
+        if (periodMs <= 0.0)
+            return 0.0;
+
+        const double beatIndex = std::round((hitMs - referenceBeatMs) / periodMs);
+        return hitMs - (referenceBeatMs + beatIndex * periodMs);
+    }
+
+    struct TimingStats
+    {
+        int count = 0;
+        double mean = 0.0;
+        double m2 = 0.0;
+        double last = 0.0;
+
+        void reset()
+        {
+            count = 0;
+            mean = 0.0;
+            m2 = 0.0;
+            last = 0.0;
+        }
+
+        void add(double offsetMs)
+        {
+            last = offsetMs;
+            ++count;
+            const double delta = offsetMs - mean;
+            mean += delta / count;
+            m2 += delta * (offsetMs - mean);
+        }
+
+        double jitterMs() const
+        {
+            return count > 1 ? std::sqrt(m2 / (count - 1)) : 0.0;
+        }
+    };
+
+    inline std::string drumName(int note)
+    {
+        switch (note)
+        {
+            case 35: return "Acoustic Bass Drum";
+            case 36: return "Bass Drum 1";
+            case 37: return "Side Stick";
+            case 38: return "Acoustic Snare";
+            case 39: return "Hand Clap";
+            case 40: return "Electric Snare";
+            case 41: return "Low Floor Tom";
+            case 42: return "Closed Hi-Hat";
+            case 43: return "High Floor Tom";
+            case 44: return "Pedal Hi-Hat";
+            case 45: return "Low Tom";
+            case 46: return "Open Hi-Hat";
+            case 47: return "Low-Mid Tom";
+            case 48: return "Hi-Mid Tom";
+            case 49: return "Crash Cymbal 1";
+            case 50: return "High Tom";
+            case 51: return "Ride Cymbal 1";
+            case 52: return "Chinese Cymbal";
+            case 53: return "Ride Bell";
+            case 54: return "Tambourine";
+            case 55: return "Splash Cymbal";
+            case 56: return "Cowbell";
+            case 57: return "Crash Cymbal 2";
+            case 59: return "Ride Cymbal 2";
+            default: return "Note " + std::to_string(note);
+        }
+    }
+
+    // Pure beat timing: advance() once per sample, returns the beat index that fires.
+    struct BeatScheduler
+    {
+        double bpm = 120.0;
+        double sampleRate = 44100.0;
+        double samplesToNextBeat = 0.0;
+        int nextBeat = 0;
+        int beatsPerBar = drumkick::beatsPerBar;
+
+        void reset()
+        {
+            samplesToNextBeat = 0.0;
+            nextBeat = 0;
+        }
+
+        int advance()
+        {
+            if (samplesToNextBeat <= 0.0)
+            {
+                const int fired = nextBeat;
+                nextBeat = (nextBeat + 1) % (beatsPerBar > 0 ? beatsPerBar : 1);
+                samplesToNextBeat += samplesPerBeat(bpm, sampleRate);
+                samplesToNextBeat -= 1.0;
+                return fired;
+            }
+
+            samplesToNextBeat -= 1.0;
+            return -1;
+        }
+    };
+}

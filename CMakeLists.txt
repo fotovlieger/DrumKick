@@ -1,0 +1,48 @@
+cmake_minimum_required(VERSION 3.22)
+project(DrumKick VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+include(FetchContent)
+FetchContent_Declare(
+    JUCE
+    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+    GIT_TAG 8.0.15
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(JUCE)
+
+juce_add_gui_app(DrumKick
+    PRODUCT_NAME "DrumKick"
+    COMPANY_NAME "DrumKick"
+)
+
+target_sources(DrumKick PRIVATE Source/Main.cpp)
+
+target_compile_definitions(DrumKick PRIVATE
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:DrumKick,JUCE_PRODUCT_NAME>"
+    JUCE_APPLICATION_VERSION_STRING="0.1.6"
+)
+
+target_link_libraries(DrumKick PRIVATE
+    juce::juce_audio_utils
+    PUBLIC
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_lto_flags
+    juce::juce_recommended_warning_flags
+)
+
+if(ANDROID)
+    # JUCE's Android Java glue (Java.java) loads "libjuce_jni.so".
+    set_target_properties(DrumKick PROPERTIES OUTPUT_NAME "juce_jni")
+else()
+    enable_testing()
+
+    add_executable(DrumKickTest Tests/DrumKickTest.cpp)
+    target_include_directories(DrumKickTest PRIVATE Source)
+    target_compile_options(DrumKickTest PRIVATE -Wall -Wextra)
+    add_test(NAME DrumKickTest COMMAND DrumKickTest)
+endif()

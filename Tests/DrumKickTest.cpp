@@ -4,8 +4,7 @@
 #include <cmath>
 #include <iostream>
 
-int main()
-{
+int main() {
     using namespace drumkick;
 
     assert(samplesPerBeat(120.0, 48000.0) == 24000.0);
@@ -36,16 +35,13 @@ int main()
 
     int beatCount = 0;
     const int expected[] = { 0, 1, 2, 3, 0 };
-    for (int sample = 0; sample < 250; ++sample)
-    {
+    for (int sample = 0; sample < 250; ++sample) {
         const int fired = clock.advance();
-        if (sample % 50 == 0)
-        {
+        if (sample % 50 == 0) {
             assert(fired == expected[sample / 50]);
             ++beatCount;
         }
-        else
-        {
+        else {
             assert(fired == -1);
         }
     }
@@ -55,11 +51,9 @@ int main()
     clock.bpm = 60.0;
     clock.reset();
     int first = -1, second = -1;
-    for (int sample = 0; sample < 150; ++sample)
-    {
+    for (int sample = 0; sample < 150; ++sample) {
         const int fired = clock.advance();
-        if (fired >= 0)
-        {
+        if (fired >= 0) {
             if (first < 0) first = sample;
             else if (second < 0) second = sample;
         }
@@ -119,8 +113,7 @@ int main()
         waltz.beatsPerBar = 3;
         waltz.reset();
         const int expected[] = { 0, 1, 2, 0 };
-        for (int sample = 0; sample < 200; ++sample)
-        {
+        for (int sample = 0; sample < 200; ++sample) {
             const int fired = waltz.advance();
             if (sample % 50 == 0)
                 assert(fired == expected[sample / 50]);
@@ -131,6 +124,16 @@ int main()
     assert(isDownbeat(0, 3));
     assert(isDownbeat(3, 3));
     assert(!isDownbeat(2, 3));
+
+    // Lane list persistence serialisation / ordering.
+    {
+        const std::vector<int> lanes { 51, 42, 38, 36 };
+        assert(serializeLanes(lanes) == "51,42,38,36");
+        assert(parseLanes("51,42,38,36") == lanes);
+        assert(parseLanes("36, 38,42,51") == std::vector<int>({ 36, 38, 42, 51 }));
+        assert(parseLanes("").empty());
+        assert(parseLanes("38,junk,999,-5,38,36") == std::vector<int>({ 38, 36 }));
+    }
 
     std::cout << "DrumKick logic tests passed\n";
     return 0;

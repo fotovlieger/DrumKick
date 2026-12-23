@@ -1,65 +1,58 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
+#include <functional>
 #include <string>
+#include <vector>
 
-namespace drumkick
-{
+namespace drumkick {
     inline constexpr int beatsPerBar = 4;
     inline constexpr double bufferMs = 120000.0;
     inline constexpr double minVisibleMs = 500.0;
     inline constexpr double maxVisibleMs = 120000.0;
     inline constexpr double defaultVisibleMs = 5000.0;
 
-    inline double clampBpm(double bpm)
-    {
+    inline double clampBpm(double bpm) {
         return bpm < 20.0 ? 20.0 : (bpm > 400.0 ? 400.0 : bpm);
     }
 
-    inline double samplesPerBeat(double bpm, double sampleRate)
-    {
+    inline double samplesPerBeat(double bpm, double sampleRate) {
         return 60.0 / clampBpm(bpm) * sampleRate;
     }
 
-    inline bool isDownbeat(int beatIndex, int beatsPerBarCount = beatsPerBar)
-    {
+    inline bool isDownbeat(int beatIndex, int beatsPerBarCount = beatsPerBar) {
         return beatsPerBarCount > 0 && beatIndex % beatsPerBarCount == 0;
     }
 
     // Maps a hit at hitMs onto a rolling graph whose right edge is nowMs.
-    inline float timeToX(double hitMs, double nowMs, double windowMs, float graphX, float graphW)
-    {
+    inline float timeToX(double hitMs, double nowMs, double windowMs, float graphX, float graphW) {
         const double age = nowMs - hitMs;
         return graphX + graphW - static_cast<float>(age / windowMs * graphW);
     }
 
-    inline bool isHitVisible(double hitMs, double nowMs, double windowMs)
-    {
+    inline bool isHitVisible(double hitMs, double nowMs, double windowMs) {
         const double age = nowMs - hitMs;
         return age >= 0.0 && age <= windowMs;
     }
 
-    inline double clampVisibleMs(double visibleMs)
-    {
+    inline double clampVisibleMs(double visibleMs) {
         return visibleMs < minVisibleMs ? minVisibleMs
                                         : (visibleMs > maxVisibleMs ? maxVisibleMs : visibleMs);
     }
 
     // Returns the right edge that keeps focalTimeMs at the same screen x while zooming.
-    inline double zoomViewEndMs(double oldViewEndMs, double oldVisibleMs, double newVisibleMs, double focalTimeMs)
-    {
+    inline double zoomViewEndMs(double oldViewEndMs, double oldVisibleMs, double newVisibleMs, double focalTimeMs) {
         const double fraction = (focalTimeMs - (oldViewEndMs - oldVisibleMs)) / oldVisibleMs;
         return focalTimeMs + (1.0 - fraction) * newVisibleMs;
     }
 
-    inline double clampViewEndMs(double viewEndMs, double visibleMs, double latestEndMs)
-    {
+    inline double clampViewEndMs(double viewEndMs, double visibleMs, double latestEndMs) {
         const double minEnd = latestEndMs - bufferMs + visibleMs;
         return viewEndMs < minEnd ? minEnd : (viewEndMs > latestEndMs ? latestEndMs : viewEndMs);
     }
 
-    inline double niceTickMs(double visibleMs)
-    {
+    inline double niceTickMs(double visibleMs) {
         static constexpr double steps[] = {
             10.0, 20.0, 50.0, 100.0, 200.0, 250.0, 500.0,
             1000.0, 2000.0, 5000.0, 10000.0, 15000.0, 30000.0, 60000.0
@@ -72,8 +65,7 @@ namespace drumkick
         return 60000.0;
     }
 
-    inline double nearestBeatOffsetMs(double hitMs, double referenceBeatMs, double periodMs)
-    {
+    inline double nearestBeatOffsetMs(double hitMs, double referenceBeatMs, double periodMs) {
         if (periodMs <= 0.0)
             return 0.0;
 
@@ -81,23 +73,81 @@ namespace drumkick
         return hitMs - (referenceBeatMs + beatIndex * periodMs);
     }
 
-    struct TimingStats
-    {
+    inline std::string serializeLanes(const std::vector<int>& lanes) {
+        std::string result;
+
+        for (size_t i = 0; i < lanes.size(); ++i) {
+            if (i != 0)
+                result += ',';
+
+            result += std::to_string(lanes[i]);
+        }
+
+        return result;
+    }
+
+    inline std::vector<int> parseLanes(const std::string& text) {
+        std::vector<int> result;
+        size_t start = 0;
+
+        while (start <= text.size()) {
+            size_t comma = text.find(',', start);
+
+            if (comma == std::string::npos)
+                comma = text.size();
+
+            size_t begin = start;
+            size_t end = comma;
+
+            while (begin < end && (text[begin] == ' ' || text[begin] == '\t'))
+                ++begin;
+
+            while (end > begin && (text[end - 1] == ' ' || text[end - 1] == '\t'))
+                --end;
+
+            if (begin < end) {
+                bool valid = true;
+                int value = 0;
+
+                for (size_t i = begin; i < end; ++i) {
+                    const char c = text[i];
+
+                    if (c < '0' || c > '9' || value > 127) {
+                        valid = false;
+                        break;
+                    }
+
+                    value = value * 10 + (c - '0');
+                }
+
+                if (valid && value >= 0 && value < 128
+                    && std::find(result.begin(), result.end(), value) == result.end())
+                    result.push_back(value);
+            }
+
+            if (comma == text.size())
+                break;
+
+            start = comma + 1;
+        }
+
+        return result;
+    }
+
+    struct TimingStats {
         int count = 0;
         double mean = 0.0;
         double m2 = 0.0;
         double last = 0.0;
 
-        void reset()
-        {
+        void reset() {
             count = 0;
             mean = 0.0;
             m2 = 0.0;
             last = 0.0;
         }
 
-        void add(double offsetMs)
-        {
+        void add(double offsetMs) {
             last = offsetMs;
             ++count;
             const double delta = offsetMs - mean;
@@ -105,16 +155,13 @@ namespace drumkick
             m2 += delta * (offsetMs - mean);
         }
 
-        double jitterMs() const
-        {
+        double jitterMs() const {
             return count > 1 ? std::sqrt(m2 / (count - 1)) : 0.0;
         }
     };
 
-    inline std::string drumName(int note)
-    {
-        switch (note)
-        {
+    inline std::string drumName(int note) {
+        switch (note) {
             case 35: return "Acoustic Bass Drum";
             case 36: return "Bass Drum 1";
             case 37: return "Side Stick";
@@ -144,24 +191,20 @@ namespace drumkick
     }
 
     // Pure beat timing: advance() once per sample, returns the beat index that fires.
-    struct BeatScheduler
-    {
+    struct BeatScheduler {
         double bpm = 120.0;
         double sampleRate = 44100.0;
         double samplesToNextBeat = 0.0;
         int nextBeat = 0;
         int beatsPerBar = drumkick::beatsPerBar;
 
-        void reset()
-        {
+        void reset() {
             samplesToNextBeat = 0.0;
             nextBeat = 0;
         }
 
-        int advance()
-        {
-            if (samplesToNextBeat <= 0.0)
-            {
+        int advance() {
+            if (samplesToNextBeat <= 0.0) {
                 const int fired = nextBeat;
                 nextBeat = (nextBeat + 1) % (beatsPerBar > 0 ? beatsPerBar : 1);
                 samplesToNextBeat += samplesPerBeat(bpm, sampleRate);

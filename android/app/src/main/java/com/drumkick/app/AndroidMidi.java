@@ -1,6 +1,7 @@
 package com.drumkick.app;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.media.midi.MidiDevice;
 import android.media.midi.MidiDeviceInfo;
 import android.media.midi.MidiManager;
@@ -17,10 +18,15 @@ public final class AndroidMidi
     private static final Handler handler = new Handler (Looper.getMainLooper());
     private static final List<MidiOutputPort> openPorts = new ArrayList<>();
 
+    private static final String PREFS_NAME = "DrumKick";
+    private static final String KEY_DEVICE = "midi_device";
+
     private static MidiManager manager;
     private static MidiDevice currentDevice;
     private static int openingId = -1;
     private static String lastStatus = "";
+    private static SharedPreferences prefs;
+    private static String savedDeviceName;
 
     private static native void nativeNoteOn (int note, int velocity);
     private static native void nativeStatus (String status);
@@ -101,6 +107,9 @@ public final class AndroidMidi
         if (manager != null)
             return;
 
+        prefs = context.getApplicationContext().getSharedPreferences (PREFS_NAME, Context.MODE_PRIVATE);
+        savedDeviceName = prefs.getString (KEY_DEVICE, null);
+
         manager = (MidiManager) context.getApplicationContext().getSystemService (Context.MIDI_SERVICE);
 
         if (manager == null)
@@ -140,12 +149,27 @@ public final class AndroidMidi
 
         MidiDeviceInfo target = null;
 
-        for (MidiDeviceInfo info : manager.getDevices())
+        if (savedDeviceName != null)
         {
-            if (info.getOutputPortCount() > 0)
+            for (MidiDeviceInfo info : manager.getDevices())
             {
-                target = info;
-                break;
+                if (info.getOutputPortCount() > 0 && deviceName (info).equals (savedDeviceName))
+                {
+                    target = info;
+                    break;
+                }
+            }
+        }
+
+        if (target == null)
+        {
+            for (MidiDeviceInfo info : manager.getDevices())
+            {
+                if (info.getOutputPortCount() > 0)
+                {
+                    target = info;
+                    break;
+                }
             }
         }
 
@@ -210,7 +234,18 @@ public final class AndroidMidi
 
             currentDevice = device;
             openPorts.addAll (ports);
-            setStatus ("MIDI: " + deviceName (device.getInfo()));
+
+            final String connectedName = deviceName (device.getInfo());
+
+            if (! connectedName.equals (savedDeviceName))
+            {
+                savedDeviceName = connectedName;
+
+                if (prefs != null)
+                    prefs.edit().putString (KEY_DEVICE, connectedName).commit();
+            }
+
+            setStatus ("MIDI: " + connectedName);
         }, handler);
     }
 
@@ -265,6 +300,14 @@ public final class AndroidMidi
             return name;
 
         return "MIDI device";
+    }
+
+    public static void clearSavedDevice()
+    {
+        savedDeviceName = null;
+
+        if (prefs != null)
+            prefs.edit().remove (KEY_DEVICE).commit();
     }
 
     private static void setStatus (String status)

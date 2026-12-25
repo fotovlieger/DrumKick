@@ -22,10 +22,16 @@
 namespace {
     juce::Colour noteColour(int note) {
         if (note == 35 || note == 36) return juce::Colour(0xffff4d4d);        // kick
-        if (note == 38 || note == 39 || note == 40) return juce::Colour(0xffff9e2e); // snare
-        if (note == 42 || note == 44 || note == 46) return juce::Colour(0xffffe04d); // hi-hat
-        if (note >= 41 && note <= 50) return juce::Colour(0xff4db8ff);        // toms
-        if (note >= 51 && note <= 59) return juce::Colour(0xffb07dff);        // cymbals / perc
+        if (note == 23 || note == 37 || note == 38 || note == 39 || note == 40)
+            return juce::Colour(0xffff9e2e);                                  // snare
+        if (note == 22 || note == 26 || note == 42 || note == 44 || note == 46)
+            return juce::Colour(0xffffe04d);                                  // hi-hat
+        if (note == 41 || note == 43 || note == 45 || note == 47 || note == 48
+            || note == 50 || note == 58)
+            return juce::Colour(0xff4db8ff);                                  // toms
+        if (note == 49 || note == 51 || note == 52 || note == 53 || note == 54
+            || note == 55 || note == 56 || note == 57 || note == 59)
+            return juce::Colour(0xffb07dff);                                  // cymbals
         return juce::Colour(0xffa0a6b0);
     }
 
@@ -535,7 +541,6 @@ public:
             hits.erase(hits.begin(), hits.begin() + 4000);
 
         hits.push_back({ note, timeMs });
-        ensureLane(note);
     }
 
     void setStopped(bool shouldStop) {
@@ -579,19 +584,15 @@ public:
 
     std::function<void(bool)> onStoppedChanged;
 
-    std::vector<int> getLanes() const {
+    std::vector<drumkick::KitDrum> getKit() const {
         const juce::SpinLock::ScopedLockType lock(hitLock);
-        return lanes;
+        return kit;
     }
 
-    void setLanes(const std::vector<int>& newLanes) {
+    void setKit(const std::vector<drumkick::KitDrum>& newKit) {
         {
             const juce::SpinLock::ScopedLockType lock(hitLock);
-            lanes.clear();
-            laneSeen.fill(false);
-
-            for (const int note : newLanes)
-                ensureLane(note);
+            kit = newKit;
         }
 
         repaint();
@@ -728,10 +729,8 @@ public:
             const juce::SpinLock::ScopedLockType lock(hitLock);
             hits.clear();
 
-            for (const auto& loaded : loadedHits) {
+            for (const auto& loaded : loadedHits)
                 hits.push_back({ loaded.note, newOrigin + loaded.relTimeMs });
-                ensureLane(loaded.note);
-            }
 
             std::sort(hits.begin(), hits.end(),
                       [](const Hit& a, const Hit& b) { return a.timeMs < b.timeMs; });
@@ -768,7 +767,7 @@ public:
         lanesScratch.clear();
         {
             const juce::SpinLock::ScopedLockType lock(hitLock);
-            lanesScratch = lanes;
+            lanesScratch = drumkick::enabledKit(kit);
 
             const double minTime = viewEndMs - visibleMs - 50.0;
             const double maxTime = viewEndMs;
@@ -808,7 +807,7 @@ public:
         if (lanesScratch.empty()) {
             g.setColour(juce::Colour(0xff6b7382));
             g.setFont(15.0f);
-            g.drawText("Waiting for MIDI drum hits...",
+            g.drawText("No drums in kit. Use Kit to add drums.",
                        static_cast<int>(graphX), static_cast<int>(graphTop),
                        static_cast<int>(graphW), static_cast<int>(graphH),
                        juce::Justification::centred);
@@ -818,7 +817,7 @@ public:
         rowForNote.fill(-1);
 
         for (size_t row = 0; row < lanesScratch.size(); ++row)
-            rowForNote[static_cast<size_t>(lanesScratch[row])] = static_cast<int>(row);
+            rowForNote[static_cast<size_t>(lanesScratch[row].note)] = static_cast<int>(row);
 
         const float labelFontSize = rowH >= 18.0f ? 12.0f : (rowH >= 12.0f ? 10.0f : 8.0f);
 
@@ -836,7 +835,7 @@ public:
             g.drawHorizontalLine(juce::roundToInt(y + rowH * 0.5f), graphX, graphX + graphW);
             g.setColour(juce::Colour(0xffc3c9d4));
             g.setFont(labelFontSize);
-            g.drawText(drumkick::drumName(lanesScratch[row]),
+            g.drawText(drumkick::kitDrumName(lanesScratch[row]),
                        4, static_cast<int>(y), static_cast<int>(graphX) - 12,
                        juce::jmax(12, static_cast<int>(rowH)),
                        juce::Justification::centredLeft);
@@ -1172,7 +1171,7 @@ private:
         int count = 0;
         {
             const juce::SpinLock::ScopedLockType lock(hitLock);
-            count = static_cast<int>(lanes.size());
+            count = static_cast<int>(drumkick::enabledKit(kit).size());
         }
 
         if (count <= 0)
@@ -1188,24 +1187,20 @@ private:
         return juce::jlimit(0, count - 1, static_cast<int>(localY / rowH));
     }
 
-    void ensureLane(int note) {
-        if (note < 0 || note >= 128 || laneSeen[static_cast<size_t>(note)])
-            return;
-
-        laneSeen[static_cast<size_t>(note)] = true;
-        lanes.push_back(note);
-    }
-
     void moveLane(int from, int to) {
         const juce::SpinLock::ScopedLockType lock(hitLock);
+        std::vector<int> enabledIndices;
 
-        if (from < 0 || to < 0 || from >= static_cast<int>(lanes.size())
-            || to >= static_cast<int>(lanes.size()) || from == to)
+        for (int i = 0; i < static_cast<int>(kit.size()); ++i)
+            if (kit[static_cast<size_t>(i)].enabled)
+                enabledIndices.push_back(i);
+
+        if (from < 0 || to < 0 || from >= static_cast<int>(enabledIndices.size())
+            || to >= static_cast<int>(enabledIndices.size()) || from == to)
             return;
 
-        const int note = lanes[static_cast<size_t>(from)];
-        lanes.erase(lanes.begin() + from);
-        lanes.insert(lanes.begin() + to, note);
+        drumkick::moveKitDrum(kit, enabledIndices[static_cast<size_t>(from)],
+                              enabledIndices[static_cast<size_t>(to)]);
     }
 
     bool isMarkerSelected(size_t index) const {
@@ -1378,10 +1373,10 @@ private:
         if (pos.x < geometry.getX() || pos.x > geometry.getX() + geometry.getWidth())
             return;
 
-        std::vector<int> laneOrder;
+        std::vector<drumkick::KitDrum> laneOrder;
         {
             const juce::SpinLock::ScopedLockType lock(hitLock);
-            laneOrder = lanes;
+            laneOrder = drumkick::enabledKit(kit);
         }
 
         const int laneCount = static_cast<int>(laneOrder.size());
@@ -1405,7 +1400,7 @@ private:
         rowForNote.fill(-1);
 
         for (size_t row = 0; row < laneOrder.size(); ++row)
-            rowForNote[static_cast<size_t>(laneOrder[row])] = static_cast<int>(row);
+            rowForNote[static_cast<size_t>(laneOrder[row].note)] = static_cast<int>(row);
 
         double bestTime = 0.0;
         float bestDistance = 18.0f;
@@ -1444,10 +1439,9 @@ private:
 
     juce::SpinLock hitLock;
     std::vector<Hit> hits;
-    std::array<bool, 128> laneSeen {};
-    std::vector<int> lanes;
+    std::vector<drumkick::KitDrum> kit;
     std::vector<Hit> visibleScratch;
-    std::vector<int> lanesScratch;
+    std::vector<drumkick::KitDrum> lanesScratch;
     std::vector<double> lastHitTimeScratch;
     std::vector<float> lastHitXScratch;
 
@@ -1505,8 +1499,8 @@ public:
 
     std::function<void()> onDone;
 
-    void setLanes(const std::vector<int>& newLanes) {
-        lanes = newLanes.empty() ? drumkick::defaultPatternLanes() : newLanes;
+    void setKit(const std::vector<drumkick::KitDrum>& newKit) {
+        kit = newKit;
         repaint();
     }
 
@@ -1551,7 +1545,7 @@ public:
         const float graphW = geometry.getWidth();
         const float graphTop = geometry.getY();
         const float graphH = geometry.getHeight();
-        const int laneCount = static_cast<int>(lanes.size());
+        const int laneCount = static_cast<int>(kit.size());
         const float rowH = graphRowHeightFor(graphH, laneCount);
         const float axisY = graphAxisYFor(graphTop, graphH, rowH, laneCount);
 
@@ -1561,7 +1555,7 @@ public:
         if (laneCount == 0) {
             g.setColour(juce::Colour(0xff6b7382));
             g.setFont(15.0f);
-            g.drawText("No drum lanes", static_cast<int>(graphX), static_cast<int>(graphTop),
+            g.drawText("No drums in kit", static_cast<int>(graphX), static_cast<int>(graphTop),
                        static_cast<int>(graphW), static_cast<int>(graphH),
                        juce::Justification::centred);
             return;
@@ -1580,7 +1574,7 @@ public:
             g.drawHorizontalLine(juce::roundToInt(y + rowH * 0.5f), graphX, graphX + graphW);
             g.setColour(juce::Colour(0xffc3c9d4));
             g.setFont(labelFontSize);
-            g.drawText(drumkick::drumName(lanes[static_cast<size_t>(row)]),
+            g.drawText(drumkick::kitDrumName(kit[static_cast<size_t>(row)]),
                        labelX, static_cast<int>(y), labelW,
                        juce::jmax(12, static_cast<int>(rowH)),
                        juce::Justification::centredLeft);
@@ -1590,7 +1584,7 @@ public:
         rowForNote.fill(-1);
 
         for (int row = 0; row < laneCount; ++row)
-            rowForNote[static_cast<size_t>(lanes[static_cast<size_t>(row)])] = row;
+            rowForNote[static_cast<size_t>(kit[static_cast<size_t>(row)].note)] = row;
 
         constexpr float crossHalf = 5.0f;
 
@@ -1641,7 +1635,7 @@ private:
             return;
 
         const int step = drumkick::patternStepAtTimeMs(xToTimeMs(pos.x), 0.0, gridBeatMs);
-        toggleHit(lanes[static_cast<size_t>(row)], step);
+        toggleHit(kit[static_cast<size_t>(row)].note, step);
         repaint();
     }
 
@@ -1674,7 +1668,7 @@ private:
     }
 
     int laneIndexAtY(float y) const {
-        const int count = static_cast<int>(lanes.size());
+        const int count = static_cast<int>(kit.size());
 
         if (count <= 0)
             return -1;
@@ -1858,7 +1852,7 @@ private:
     }
 
     juce::PropertiesFile& settings;
-    std::vector<int> lanes;
+    std::vector<drumkick::KitDrum> kit;
     std::vector<drumkick::PatternHit> hits;
     double gridBeatMs = 500.0;
     int gridBeatsPerBar = drumkick::beatsPerBar;
@@ -1868,6 +1862,791 @@ private:
     juce::TextButton saveButton;
     juce::TextButton clearButton;
     juce::TextButton doneButton;
+};
+
+class KitEditor : public juce::Component {
+public:
+    explicit KitEditor(juce::PropertiesFile& settingsToUse)
+        : settings(settingsToUse), list(*this) {
+        setWantsKeyboardFocus(true);
+
+        doneButton.setButtonText("Done");
+        doneButton.onClick = [this] {
+            if (onDone)
+                onDone();
+        };
+        addAndMakeVisible(doneButton);
+
+        saveButton.setButtonText("Save");
+        saveButton.onClick = [this] { chooseSaveFile(); };
+        addAndMakeVisible(saveButton);
+
+        loadButton.setButtonText("Load");
+        loadButton.onClick = [this] { chooseLoadFile(); };
+        addAndMakeVisible(loadButton);
+
+        addButton.setButtonText("+");
+        addButton.onClick = [this] { showAddMenu(); };
+        addAndMakeVisible(addButton);
+
+        statusLabel.setFont(juce::FontOptions(12.0f));
+        statusLabel.setColour(juce::Label::textColourId, juce::Colour(0xff9aa3b2));
+        statusLabel.setJustificationType(juce::Justification::centredLeft);
+        addAndMakeVisible(statusLabel);
+
+        viewport.setViewedComponent(&list, false);
+        viewport.setScrollBarsShown(true, false);
+        viewport.setScrollOnDragMode(juce::Viewport::ScrollOnDragMode::all);
+        viewport.setScrollBarThickness(12);
+        addAndMakeVisible(viewport);
+
+        setStatus("Drag the handle to reorder. Use Learn, then hit a pad.");
+    }
+
+    ~KitEditor() override {
+        viewport.setViewedComponent(nullptr, false);
+    }
+
+    std::function<void(const std::vector<drumkick::KitDrum>&)> onKitChanged;
+    std::function<void()> onDone;
+
+    void setKit(const std::vector<drumkick::KitDrum>& newKit) {
+        kit = newKit;
+        cancelLearning();
+        list.cancelNoteEdit();
+        updateListSize();
+        list.repaint();
+    }
+
+    bool isLearning() const {
+        return learningActive.load(std::memory_order_relaxed);
+    }
+
+    void cancelLearning() {
+        learnIndex = -1;
+        learningActive.store(false, std::memory_order_relaxed);
+        list.repaint();
+    }
+
+    bool handleMidiNote(int note) {
+        if (learnIndex < 0 || learnIndex >= static_cast<int>(kit.size()))
+            return false;
+
+        if (note < 0 || note >= 128)
+            return true;
+
+        if (drumkick::kitHasNote(kit, note, learnIndex)) {
+            setStatus("Note " + juce::String(note) + " is already assigned to another drum. Hit another pad.");
+            return true;
+        }
+
+        auto next = kit;
+        next[static_cast<size_t>(learnIndex)].note = note;
+        const auto name = drumkick::kitDrumName(next[static_cast<size_t>(learnIndex)]);
+        learnIndex = -1;
+        learningActive.store(false, std::memory_order_relaxed);
+        commit(std::move(next));
+        setStatus(juce::String(name) + " learned note " + juce::String(note) + ".");
+        return true;
+    }
+
+    void paint(juce::Graphics& g) override {
+        g.fillAll(juce::Colour(0xff15171c));
+        g.setColour(juce::Colour(0xffe6eaf0));
+        g.setFont(17.0f);
+        g.drawText("Drum Kit", titleArea, juce::Justification::centredLeft);
+        g.setColour(juce::Colour(0xff30363d));
+        g.drawHorizontalLine(47, 0.0f, static_cast<float>(getWidth()));
+    }
+
+    void resized() override {
+        auto area = getLocalBounds();
+        auto top = area.removeFromTop(48).reduced(12, 0);
+
+        doneButton.setBounds(top.removeFromRight(76).reduced(0, 8));
+        top.removeFromRight(6);
+        saveButton.setBounds(top.removeFromRight(64).reduced(0, 8));
+        top.removeFromRight(6);
+        loadButton.setBounds(top.removeFromRight(64).reduced(0, 8));
+        top.removeFromRight(6);
+        addButton.setBounds(top.removeFromRight(44).reduced(0, 8));
+        titleArea = top.reduced(4, 0);
+
+        statusLabel.setBounds(area.removeFromTop(24).reduced(16, 0));
+        area.removeFromTop(4);
+        viewport.setBounds(area.reduced(12, 0).withTrimmedBottom(8));
+        updateListSize();
+    }
+
+private:
+    static constexpr int rowHeight = 40;
+
+    struct KitList : public juce::Component {
+        explicit KitList(KitEditor& ownerToUse) : owner(ownerToUse) {
+            noteEditor.setFont(juce::FontOptions(13.0f));
+            noteEditor.setJustification(juce::Justification::centred);
+            noteEditor.setInputRestrictions(3, "0123456789");
+            noteEditor.setIndents(2, 0);
+            noteEditor.setColour(juce::TextEditor::backgroundColourId, juce::Colour(0xff181c23));
+            noteEditor.setColour(juce::TextEditor::textColourId, juce::Colour(0xffffffff));
+            noteEditor.setColour(juce::TextEditor::outlineColourId, juce::Colour(0xff4b5362));
+            noteEditor.setColour(juce::TextEditor::focusedOutlineColourId, juce::Colour(0xff6fb6ff));
+            noteEditor.setColour(juce::TextEditor::highlightColourId, juce::Colour(0xff2e4a6b));
+            noteEditor.onReturnKey = [this] { commitNoteEdit(); };
+            noteEditor.onEscapeKey = [this] { cancelNoteEdit(); };
+            noteEditor.onFocusLost = [this] { commitNoteEdit(); };
+            addChildComponent(noteEditor);
+        }
+
+        void resized() override {
+            if (editingRow >= 0)
+                positionNoteEditor();
+        }
+
+        void cancelNoteEdit() {
+            if (editingRow < 0)
+                return;
+
+            editingRow = -1;
+            noteEditor.giveAwayKeyboardFocus();
+            noteEditor.setVisible(false);
+            owner.grabKeyboardFocus();
+
+            if (auto* peer = owner.getPeer())
+                peer->refreshTextInputTarget();
+
+            repaint();
+        }
+
+        void paint(juce::Graphics& g) override {
+            g.fillAll(juce::Colour(0xff15171c));
+
+            if (owner.kit.empty()) {
+                g.setColour(juce::Colour(0xff6b7382));
+                g.setFont(15.0f);
+                g.drawText("No drums in kit. Press + to add one.",
+                           8, 12, juce::jmax(0, getWidth() - 16), 36,
+                           juce::Justification::centred);
+                return;
+            }
+
+            for (int row = 0; row < static_cast<int>(owner.kit.size()); ++row) {
+                juce::Rectangle<int> tick, handle, name, note, learn, del;
+                layoutRow(row, tick, handle, name, note, learn, del);
+
+                const bool enabled = owner.kit[static_cast<size_t>(row)].enabled;
+                const bool learning = row == owner.learnIndex;
+                const bool dragging = row == draggingIndex;
+                const auto rowArea = rowBounds(row).reduced(6, 2).toFloat();
+                auto background = learning ? juce::Colour(0xff24384f) : juce::Colour(0xff20242c);
+
+                if (! enabled)
+                    background = background.darker(0.25f);
+
+                if (dragging)
+                    background = background.brighter(0.12f);
+
+                g.setColour(background);
+                g.fillRoundedRectangle(rowArea, 6.0f);
+                g.setColour(learning ? juce::Colour(0xff6fb6ff)
+                                     : (dragging ? juce::Colour(0xff8b93a3) : juce::Colour(0xff30363d)));
+                g.drawRoundedRectangle(rowArea, 6.0f, 1.0f);
+
+                auto tickBox = tick.withSizeKeepingCentre(18, 18).toFloat();
+                g.setColour(enabled ? juce::Colour(0xff2e4a6b) : juce::Colour(0xff252a33));
+                g.fillRoundedRectangle(tickBox, 4.0f);
+                g.setColour(enabled ? juce::Colour(0xff6fb6ff) : juce::Colour(0xff4b5362));
+                g.drawRoundedRectangle(tickBox, 4.0f, 1.2f);
+
+                if (enabled) {
+                    juce::Path check;
+                    check.startNewSubPath(tickBox.getX() + 3.6f, tickBox.getCentreY());
+                    check.lineTo(tickBox.getX() + 7.4f, tickBox.getBottom() - 4.4f);
+                    check.lineTo(tickBox.getRight() - 3.2f, tickBox.getY() + 4.2f);
+                    g.setColour(juce::Colour(0xffffffff));
+                    g.strokePath(check, juce::PathStrokeType(2.0f, juce::PathStrokeType::curved,
+                                                             juce::PathStrokeType::rounded));
+                }
+
+                const float cx = static_cast<float>(handle.getCentreX());
+                const float cy = static_cast<float>(handle.getCentreY());
+                g.setColour(enabled ? juce::Colour(0xff8b93a3) : juce::Colour(0xff555d6b));
+
+                for (const int dy : { -5, 0, 5 })
+                    g.drawLine(cx - 5.0f, cy + static_cast<float>(dy),
+                               cx + 5.0f, cy + static_cast<float>(dy), 1.5f);
+
+                g.setColour(enabled ? juce::Colour(0xffe6eaf0) : juce::Colour(0xff6f7785));
+                g.setFont(14.0f);
+                g.drawText(drumkick::kitDrumName(owner.kit[static_cast<size_t>(row)]),
+                           name, juce::Justification::centredLeft, true);
+
+                const auto noteArea = note.toFloat();
+                g.setColour(juce::Colour(0xff181c23));
+                g.fillRoundedRectangle(noteArea, 4.0f);
+                g.setColour(juce::Colour(0xff353c4a));
+                g.drawRoundedRectangle(noteArea, 4.0f, 1.0f);
+                g.setColour(enabled ? juce::Colour(0xffb8c0cc) : juce::Colour(0xff626a78));
+                g.setFont(12.0f);
+                g.drawText("Note " + juce::String(owner.kit[static_cast<size_t>(row)].note),
+                           note, juce::Justification::centred, false);
+
+                const auto learnArea = learn.toFloat();
+                g.setColour(learning ? juce::Colour(0xff2e4a6b) : juce::Colour(0xff2b303a));
+                g.fillRoundedRectangle(learnArea, 5.0f);
+                g.setColour(learning ? juce::Colour(0xff6fb6ff) : juce::Colour(0xff454d5c));
+                g.drawRoundedRectangle(learnArea, 5.0f, 1.0f);
+                g.setColour(learning ? juce::Colour(0xffffffff)
+                                     : (enabled ? juce::Colour(0xffd4dae4) : juce::Colour(0xff7a8290)));
+                g.setFont(12.0f);
+                g.drawText(learning ? "Press pad..." : "Learn", learn,
+                           juce::Justification::centred, false);
+
+                const auto deleteArea = del.toFloat();
+                g.setColour(juce::Colour(0xff34272b));
+                g.fillRoundedRectangle(deleteArea, 5.0f);
+                g.setColour(juce::Colour(0xff5d3a42));
+                g.drawRoundedRectangle(deleteArea, 5.0f, 1.0f);
+                g.setColour(enabled ? juce::Colour(0xffffb3b3) : juce::Colour(0xff9c747c));
+                g.setFont(15.0f);
+                g.drawText(juce::String::fromUTF8("\xc3\x97"), del,
+                           juce::Justification::centred, false);
+            }
+        }
+
+        void mouseDown(const juce::MouseEvent& e) override {
+            commitNoteEdit();
+            setViewportIgnoreDragFlag(false);
+            draggingIndex = -1;
+            dragStartIndex = -1;
+
+            const int row = rowAt(e.position.y);
+
+            if (row < 0 || row >= static_cast<int>(owner.kit.size()))
+                return;
+
+            juce::Rectangle<int> tick, handle, name, note, learn, del;
+            layoutRow(row, tick, handle, name, note, learn, del);
+            const auto point = e.position.toInt();
+
+            if (tick.contains(point)) {
+                owner.toggleEnabled(row);
+                return;
+            }
+
+            if (note.contains(point)) {
+                owner.cancelLearning();
+                beginNoteEdit(row, note);
+                return;
+            }
+
+            if (learn.contains(point)) {
+                owner.toggleLearn(row);
+                return;
+            }
+
+            if (del.contains(point)) {
+                owner.deleteDrum(row);
+                return;
+            }
+
+            if (handle.contains(point)) {
+                owner.cancelLearning();
+                draggingIndex = row;
+                dragStartIndex = row;
+                setViewportIgnoreDragFlag(true);
+                repaint();
+            }
+        }
+
+        void mouseDrag(const juce::MouseEvent& e) override {
+            if (draggingIndex < 0 || owner.kit.empty())
+                return;
+
+            const int target = rowAtClamped(e.position.y);
+
+            if (target >= 0 && target != draggingIndex) {
+                drumkick::moveKitDrum(owner.kit, draggingIndex, target);
+                draggingIndex = target;
+                repaint();
+            }
+        }
+
+        void mouseUp(const juce::MouseEvent& e) override {
+            juce::ignoreUnused(e);
+
+            if (draggingIndex < 0)
+                return;
+
+            const bool reordered = draggingIndex != dragStartIndex;
+            draggingIndex = -1;
+            dragStartIndex = -1;
+            setViewportIgnoreDragFlag(false);
+
+            if (reordered)
+                owner.commitCurrentKit();
+            else
+                repaint();
+        }
+
+    private:
+        void beginNoteEdit(int row, const juce::Rectangle<int>& noteArea) {
+            editingRow = row;
+            noteEditor.setText(juce::String(owner.kit[static_cast<size_t>(row)].note), false);
+            noteEditor.setBounds(noteArea);
+            noteEditor.setVisible(true);
+            noteEditor.toFront(false);
+            noteEditor.grabKeyboardFocus();
+            noteEditor.selectAll();
+            owner.setStatus("Enter a MIDI note (0-127) and press Enter.");
+            repaint();
+        }
+
+        void positionNoteEditor() {
+            if (editingRow < 0 || editingRow >= static_cast<int>(owner.kit.size()))
+                return;
+
+            juce::Rectangle<int> tick, handle, name, note, learn, del;
+            layoutRow(editingRow, tick, handle, name, note, learn, del);
+            noteEditor.setBounds(note);
+        }
+
+        void commitNoteEdit() {
+            if (editingRow < 0)
+                return;
+
+            const int row = editingRow;
+            const auto text = noteEditor.getText().trim();
+            editingRow = -1;
+            noteEditor.giveAwayKeyboardFocus();
+            noteEditor.setVisible(false);
+            owner.grabKeyboardFocus();
+
+            if (auto* peer = owner.getPeer())
+                peer->refreshTextInputTarget();
+
+            if (row < 0 || row >= static_cast<int>(owner.kit.size())) {
+                repaint();
+                return;
+            }
+
+            if (text.isEmpty() || ! text.containsOnly("0123456789")) {
+                owner.setStatus("Note must be a number from 0 to 127.");
+                repaint();
+                return;
+            }
+
+            const int note = text.getIntValue();
+
+            if (note < 0 || note > 127) {
+                owner.setStatus("Note must be a number from 0 to 127.");
+                repaint();
+                return;
+            }
+
+            if (drumkick::kitHasNote(owner.kit, note, row)) {
+                owner.setStatus("Note " + juce::String(note) + " is already assigned to another drum.");
+                repaint();
+                return;
+            }
+
+            const auto currentName = juce::String(
+                drumkick::kitDrumName(owner.kit[static_cast<size_t>(row)]));
+
+            if (owner.kit[static_cast<size_t>(row)].note == note) {
+                owner.setStatus(currentName + " note remains " + juce::String(note) + ".");
+                repaint();
+                return;
+            }
+
+            auto next = owner.kit;
+            next[static_cast<size_t>(row)].note = note;
+            const auto name = juce::String(drumkick::kitDrumName(next[static_cast<size_t>(row)]));
+            owner.commit(std::move(next));
+            owner.setStatus(name + " note set to " + juce::String(note) + ".");
+        }
+
+        juce::Rectangle<int> rowBounds(int row) const {
+            return { 0, 4 + row * rowHeight, getWidth(), rowHeight };
+        }
+
+        int rowAt(float y) const {
+            const int row = static_cast<int>(std::floor((y - 4.0f) / static_cast<float>(rowHeight)));
+
+            if (row < 0 || row >= static_cast<int>(owner.kit.size()))
+                return -1;
+
+            return row;
+        }
+
+        int rowAtClamped(float y) const {
+            if (owner.kit.empty())
+                return -1;
+
+            const int row = static_cast<int>(std::floor((y - 4.0f) / static_cast<float>(rowHeight)));
+            return juce::jlimit(0, static_cast<int>(owner.kit.size()) - 1, row);
+        }
+
+        void layoutRow(int row, juce::Rectangle<int>& tick, juce::Rectangle<int>& handle,
+                       juce::Rectangle<int>& name, juce::Rectangle<int>& note,
+                       juce::Rectangle<int>& learn, juce::Rectangle<int>& del) const {
+            auto inner = rowBounds(row).reduced(10, 3);
+            tick = inner.removeFromLeft(28);
+            handle = inner.removeFromLeft(24);
+            inner.removeFromLeft(4);
+            del = inner.removeFromRight(34).reduced(0, 4);
+            inner.removeFromRight(6);
+            learn = inner.removeFromRight(88).reduced(0, 4);
+            inner.removeFromRight(10);
+            note = inner.removeFromRight(78);
+            inner.removeFromRight(6);
+            name = inner;
+        }
+
+        KitEditor& owner;
+        juce::TextEditor noteEditor;
+        int editingRow = -1;
+        int draggingIndex = -1;
+        int dragStartIndex = -1;
+    };
+
+    void updateListSize() {
+        if (viewport.getWidth() <= 0)
+            return;
+
+        const int contentHeight = 8 + static_cast<int>(kit.size()) * rowHeight;
+        const int height = juce::jmax(viewport.getHeight(), contentHeight);
+        const int scrollWidth = contentHeight > viewport.getHeight() ? viewport.getScrollBarThickness() : 0;
+        list.setSize(juce::jmax(100, viewport.getWidth() - scrollWidth), height);
+    }
+
+    void setStatus(const juce::String& text) {
+        statusLabel.setText(text, juce::dontSendNotification);
+    }
+
+    void commit(std::vector<drumkick::KitDrum> next) {
+        cancelLearning();
+        kit = std::move(next);
+        updateListSize();
+        list.repaint();
+
+        if (onKitChanged)
+            onKitChanged(kit);
+    }
+
+    void commitCurrentKit() {
+        commit(kit);
+    }
+
+    void toggleEnabled(int row) {
+        if (row < 0 || row >= static_cast<int>(kit.size()))
+            return;
+
+        auto next = kit;
+        next[static_cast<size_t>(row)].enabled = ! next[static_cast<size_t>(row)].enabled;
+        const bool enabled = next[static_cast<size_t>(row)].enabled;
+        const auto name = drumkick::kitDrumName(next[static_cast<size_t>(row)]);
+        commit(std::move(next));
+        setStatus((enabled ? "Enabled " : "Disabled ") + juce::String(name) + ".");
+    }
+
+    void toggleLearn(int row) {
+        if (row < 0 || row >= static_cast<int>(kit.size()))
+            return;
+
+        if (learnIndex == row) {
+            cancelLearning();
+            setStatus("Learn cancelled.");
+            return;
+        }
+
+        cancelLearning();
+        learnIndex = row;
+        learningActive.store(true, std::memory_order_relaxed);
+        setStatus("Learning " + juce::String(drumkick::kitDrumName(kit[static_cast<size_t>(row)]))
+                  + ": hit a pad...");
+        list.repaint();
+    }
+
+    void deleteDrum(int row) {
+        if (row < 0 || row >= static_cast<int>(kit.size()))
+            return;
+
+        const auto name = drumkick::kitDrumName(kit[static_cast<size_t>(row)]);
+        auto next = kit;
+        next.erase(next.begin() + row);
+        commit(std::move(next));
+        setStatus("Removed " + juce::String(name) + ".");
+    }
+
+    void showAddMenu() {
+        juce::PopupMenu menu;
+        std::vector<int> catalogIndexById(1, -1);
+        juce::String currentCategory;
+        bool anyItem = false;
+        int menuId = 1;
+        const auto& catalog = drumkick::drumCatalog();
+
+        for (int i = 0; i < static_cast<int>(catalog.size()); ++i) {
+            const auto& definition = catalog[static_cast<size_t>(i)];
+
+            if (drumkick::kitHasId(kit, definition.id))
+                continue;
+
+            if (currentCategory != definition.category) {
+                currentCategory = definition.category;
+                menu.addSectionHeader(currentCategory);
+            }
+
+            const bool noteInUse = drumkick::kitHasNote(kit, definition.defaultNote);
+            auto text = juce::String(definition.name) + "  (note "
+                        + juce::String(definition.defaultNote);
+
+            if (noteInUse)
+                text += ", in use";
+
+            text += ")";
+            menu.addItem(menuId, text, ! noteInUse, false);
+            catalogIndexById.push_back(noteInUse ? -1 : i);
+            ++menuId;
+            anyItem = true;
+        }
+
+        if (! anyItem) {
+            menu.addItem(menuId, "All common drums are already in the kit", false, false);
+            catalogIndexById.push_back(-1);
+        }
+
+        juce::Component::SafePointer<KitEditor> safeThis(this);
+        menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&addButton),
+                           [safeThis, catalogIndexById](int result) {
+                               if (safeThis == nullptr || result <= 0
+                                   || result >= static_cast<int>(catalogIndexById.size()))
+                                   return;
+
+                               const int catalogIndex = catalogIndexById[static_cast<size_t>(result)];
+
+                               if (catalogIndex >= 0)
+                                   safeThis->addDrum(catalogIndex);
+                           });
+    }
+
+    void addDrum(int catalogIndex) {
+        const auto& catalog = drumkick::drumCatalog();
+
+        if (catalogIndex < 0 || catalogIndex >= static_cast<int>(catalog.size()))
+            return;
+
+        const auto& definition = catalog[static_cast<size_t>(catalogIndex)];
+
+        if (drumkick::kitHasId(kit, definition.id)
+            || drumkick::kitHasNote(kit, definition.defaultNote))
+            return;
+
+        auto next = kit;
+        next.push_back({ definition.id, definition.defaultNote });
+        const auto name = juce::String(definition.name);
+        const int note = definition.defaultNote;
+        commit(std::move(next));
+        setStatus("Added " + name + " (note " + juce::String(note) + ").");
+    }
+
+    bool useNativeFileChooser() const {
+       #if JUCE_ANDROID
+        return false;
+       #else
+        return true;
+       #endif
+    }
+
+    juce::File defaultKitDirectory() const {
+        auto dir = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+                       .getChildFile("kits");
+        dir.createDirectory();
+        return dir;
+    }
+
+    juce::File rememberedDirectory() const {
+        const auto saved = settings.getValue("kitDirectory", "");
+
+        if (saved.isNotEmpty()) {
+            juce::File dir(saved);
+
+            if (dir.isDirectory())
+                return dir;
+        }
+
+        return defaultKitDirectory();
+    }
+
+    void rememberDirectoryOf(const juce::File& file) {
+        const auto parent = file.getParentDirectory();
+
+        if (parent == juce::File())
+            return;
+
+        settings.setValue("kitDirectory", parent.getFullPathName());
+        settings.saveIfNeeded();
+    }
+
+    juce::String serializeKitFile() const {
+        juce::DynamicObject::Ptr root = new juce::DynamicObject();
+        root->setProperty("format", "DrumKickKit");
+        root->setProperty("version", 1);
+
+        juce::Array<juce::var> drumsArray;
+        drumsArray.ensureStorageAllocated(static_cast<int>(kit.size()));
+
+        for (const auto& drum : kit) {
+            juce::DynamicObject::Ptr obj = new juce::DynamicObject();
+            obj->setProperty("id", juce::String(drum.id));
+            obj->setProperty("name", juce::String(drumkick::kitDrumName(drum)));
+            obj->setProperty("note", drum.note);
+            obj->setProperty("enabled", drum.enabled);
+            drumsArray.add(juce::var(obj.get()));
+        }
+
+        root->setProperty("drums", drumsArray);
+        return juce::JSON::toString(juce::var(root.get()), true);
+    }
+
+    bool loadKitFile(const juce::String& json) {
+        const auto parsed = juce::JSON::parse(json);
+        auto* root = parsed.getDynamicObject();
+
+        if (root == nullptr || root->getProperty("format").toString() != "DrumKickKit")
+            return false;
+
+        auto* drumsArray = root->getProperty("drums").getArray();
+
+        if (drumsArray == nullptr)
+            return false;
+
+        std::vector<drumkick::KitDrum> loaded;
+
+        for (const auto& item : *drumsArray) {
+            auto* obj = item.getDynamicObject();
+
+            if (obj == nullptr)
+                continue;
+
+            const auto id = obj->getProperty("id").toString();
+            const auto name = obj->getProperty("name").toString();
+            const auto enabledValue = obj->getProperty("enabled");
+            const auto noteValue = obj->getProperty("note");
+
+            if (! (noteValue.isInt() || noteValue.isDouble()))
+                continue;
+
+            const int note = static_cast<int>(noteValue);
+
+            if (note < 0 || note >= 128)
+                continue;
+
+            const drumkick::DrumDefinition* definition = drumkick::findCatalogDrum(id.toStdString());
+
+            if (definition == nullptr && name.isNotEmpty())
+                definition = drumkick::findCatalogDrumByName(name.toStdString());
+
+            std::string drumId;
+
+            if (definition != nullptr)
+                drumId = definition->id;
+            else if (id.isNotEmpty())
+                drumId = id.toStdString();
+            else
+                continue;
+
+            if (drumkick::kitHasId(loaded, drumId) || drumkick::kitHasNote(loaded, note))
+                continue;
+
+            const bool enabled = enabledValue.isVoid() ? true : static_cast<bool>(enabledValue);
+            loaded.push_back({ drumId, note, enabled });
+        }
+
+        commit(drumkick::sanitizeKit(loaded));
+        return true;
+    }
+
+    void chooseSaveFile() {
+        const auto dir = rememberedDirectory();
+        const auto name = juce::Time::getCurrentTime().formatted("%Y%m%d_%H%M%S") + ".drumkit";
+        fileChooser = std::make_unique<juce::FileChooser>("Save drum kit", dir.getChildFile(name),
+                                                          "*.drumkit", useNativeFileChooser(),
+                                                          false, this);
+        juce::Component::SafePointer<KitEditor> safeThis(this);
+        fileChooser->launchAsync(juce::FileBrowserComponent::saveMode
+                                     | juce::FileBrowserComponent::canSelectFiles
+                                     | juce::FileBrowserComponent::warnAboutOverwriting,
+                                 [safeThis](const juce::FileChooser& chooser) {
+                                     if (safeThis == nullptr)
+                                         return;
+
+                                     auto file = chooser.getResult();
+
+                                     if (file == juce::File())
+                                         return;
+
+                                     if (file.getFileExtension().isEmpty())
+                                         file = file.withFileExtension(".drumkit");
+
+                                     safeThis->rememberDirectoryOf(file);
+
+                                     if (! file.replaceWithText(safeThis->serializeKitFile())) {
+                                         juce::AlertWindow::showMessageBoxAsync(
+                                             juce::MessageBoxIconType::WarningIcon, "Save failed",
+                                             "Could not write " + file.getFileName(), "OK",
+                                             safeThis.getComponent());
+                                         return;
+                                     }
+
+                                     safeThis->setStatus("Saved " + file.getFileName() + ".");
+                                 });
+    }
+
+    void chooseLoadFile() {
+        const auto dir = rememberedDirectory();
+        fileChooser = std::make_unique<juce::FileChooser>("Load drum kit", dir, "*.drumkit",
+                                                          useNativeFileChooser(), false, this);
+        juce::Component::SafePointer<KitEditor> safeThis(this);
+        fileChooser->launchAsync(juce::FileBrowserComponent::openMode
+                                     | juce::FileBrowserComponent::canSelectFiles,
+                                 [safeThis](const juce::FileChooser& chooser) {
+                                     if (safeThis == nullptr)
+                                         return;
+
+                                     const auto file = chooser.getResult();
+
+                                     if (! file.existsAsFile())
+                                         return;
+
+                                     safeThis->rememberDirectoryOf(file);
+
+                                     if (! safeThis->loadKitFile(file.loadFileAsString())) {
+                                         juce::AlertWindow::showMessageBoxAsync(
+                                             juce::MessageBoxIconType::WarningIcon, "Load failed",
+                                             "Could not read " + file.getFileName(), "OK",
+                                             safeThis.getComponent());
+                                         return;
+                                     }
+
+                                     safeThis->setStatus("Loaded " + file.getFileName() + ".");
+                                 });
+    }
+
+    juce::PropertiesFile& settings;
+    std::vector<drumkick::KitDrum> kit;
+    int learnIndex = -1;
+    std::atomic<bool> learningActive { false };
+    KitList list;
+    juce::Viewport viewport;
+    juce::TextButton addButton;
+    juce::TextButton loadButton;
+    juce::TextButton saveButton;
+    juce::TextButton doneButton;
+    juce::Label statusLabel;
+    juce::Rectangle<int> titleArea;
+    std::unique_ptr<juce::FileChooser> fileChooser;
 };
 
 #if JUCE_ANDROID
@@ -1940,7 +2719,8 @@ struct MetroState {
 
 class MainComponent : public juce::AudioAppComponent,
                       public juce::MidiInputCallback,
-                      private juce::Timer
+                      private juce::Timer,
+                      private juce::AsyncUpdater
 {
 public:
     MainComponent() {
@@ -1952,8 +2732,26 @@ public:
         const double savedZoom = drumkick::clampVisibleMs(settings.getDoubleValue("zoom", drumkick::defaultVisibleMs));
         lastSavedZoom = savedZoom;
 
-        const auto loadedLanes = drumkick::parseLanes(settings.getValue("lanes", "").toStdString());
-        lastSavedLanes = loadedLanes;
+        if (settings.containsKey("kit")) {
+            std::vector<drumkick::KitDrum> loadedKit;
+
+            if (drumkick::parseKit(settings.getValue("kit", "").toStdString(), loadedKit))
+                kit = drumkick::sanitizeKit(loadedKit);
+            else
+                kit = drumkick::defaultKit();
+        }
+        else {
+            const auto legacyLanes = drumkick::parseLanes(settings.getValue("lanes", "").toStdString());
+            kit = legacyLanes.empty() ? drumkick::defaultKit() : drumkick::kitFromLanes(legacyLanes);
+            settings.removeValue("lanes");
+        }
+
+        const auto kitText = juce::String(drumkick::serializeKit(kit));
+
+        if (settings.getValue("kit", "") != kitText) {
+            settings.setValue("kit", kitText);
+            settings.saveIfNeeded();
+        }
 
         bpmLabel.setText("BPM", juce::dontSendNotification);
         bpmLabel.setJustificationType(juce::Justification::centredRight);
@@ -2032,8 +2830,18 @@ public:
         patternButton.onClick = [this] { showPatternEditor(true); };
         addAndMakeVisible(patternButton);
 
+        kitButton.setButtonText("Kit");
+        kitButton.onClick = [this] { showKitEditor(true); };
+        addAndMakeVisible(kitButton);
+
         patternEditor.onDone = [this] { showPatternEditor(false); };
         addChildComponent(patternEditor);
+
+        kitEditor.onDone = [this] { showKitEditor(false); };
+        kitEditor.onKitChanged = [this](const std::vector<drumkick::KitDrum>& newKit) {
+            applyKit(newKit);
+        };
+        addChildComponent(kitEditor);
 
         statusLabel.setFont(juce::FontOptions(12.0f));
         statusLabel.setColour(juce::Label::textColourId, juce::Colour(0xff9aa3b2));
@@ -2048,13 +2856,11 @@ public:
 
         addAndMakeVisible(graph);
         graph.setVisibleMs(savedZoom);
-        graph.setLanes(loadedLanes);
+        graph.setKit(kit);
+        patternEditor.setKit(drumkick::enabledKit(kit));
+        kitEditor.setKit(kit);
         graph.onLanesReordered = [this] {
-            const auto lanes = graph.getLanes();
-            lastSavedLanes = lanes;
-
-            settings.setValue("lanes", juce::String(drumkick::serializeLanes(lanes)));
-            settings.saveIfNeeded();
+            applyKit(graph.getKit());
         };
 
         graph.onTimeOriginChanged = [this](double newOrigin) {
@@ -2075,7 +2881,7 @@ public:
        #if JUCE_ANDROID
         {
             const juce::SpinLock::ScopedLockType lock(androidMidiLock);
-            androidHitCallback = [this](int note, double timeMs) { recordHit(note, timeMs); };
+            androidHitCallback = [this](int note, double timeMs) { handleIncomingNote(note, timeMs); };
         }
         statusLabel.setText(getAndroidMidiStatus(), juce::dontSendNotification);
        #else
@@ -2099,6 +2905,7 @@ public:
         for (auto& open : midiInputs)
             open.input->stop();
         midiInputs.clear();
+        cancelPendingUpdate();
         shutdownAudio();
     }
 
@@ -2139,7 +2946,7 @@ public:
         auto area = getLocalBounds().reduced(12);
 
         auto top = area.removeFromTop(48);
-        const int sliderWidth = juce::jlimit(90, 340, top.getWidth() - 710);
+        const int sliderWidth = juce::jlimit(90, 340, top.getWidth() - 770);
         bpmLabel.setBounds(top.removeFromLeft(34));
 
         auto sliderArea = top.removeFromLeft(sliderWidth);
@@ -2160,6 +2967,8 @@ public:
         top.removeFromLeft(6);
         patternButton.setBounds(top.removeFromLeft(70).reduced(0, 8));
         top.removeFromLeft(6);
+        kitButton.setBounds(top.removeFromLeft(54).reduced(0, 8));
+        top.removeFromLeft(6);
         versionLabel.setBounds(top.removeFromLeft(42));
         top.removeFromLeft(6);
         resetButton.setBounds(top.removeFromLeft(56).reduced(0, 8));
@@ -2176,6 +2985,7 @@ public:
         area.removeFromTop(4);
         graph.setBounds(area);
         patternEditor.setBounds(getLocalBounds());
+        kitEditor.setBounds(getLocalBounds());
     }
 
     void prepareToPlay(int, double sampleRate) override {
@@ -2244,10 +3054,37 @@ public:
 
     void handleIncomingMidiMessage(juce::MidiInput*, const juce::MidiMessage& message) override {
         if (message.isNoteOn())
-            recordHit(message.getNoteNumber(), juce::Time::getMillisecondCounterHiRes());
+            handleIncomingNote(message.getNoteNumber(), juce::Time::getMillisecondCounterHiRes());
     }
 
 private:
+    void handleIncomingNote(int note, double hitMs) {
+        if (kitEditor.isLearning()) {
+            int expected = -1;
+            pendingLearnNote.compare_exchange_strong(expected, note);
+            triggerAsyncUpdate();
+            return;
+        }
+
+        recordHit(note, hitMs);
+    }
+
+    void handleAsyncUpdate() override {
+        const int note = pendingLearnNote.exchange(-1);
+
+        if (note >= 0 && kitEditor.isLearning())
+            kitEditor.handleMidiNote(note);
+    }
+
+    void applyKit(std::vector<drumkick::KitDrum> newKit) {
+        kit = drumkick::sanitizeKit(newKit);
+        graph.setKit(kit);
+        patternEditor.setKit(drumkick::enabledKit(kit));
+        kitEditor.setKit(kit);
+        settings.setValue("kit", juce::String(drumkick::serializeKit(kit)));
+        settings.saveIfNeeded();
+    }
+
     void recordHit(int note, double hitMs) {
         if (graph.isStopped())
             return;
@@ -2405,13 +3242,6 @@ private:
             settings.setValue("zoom", zoomNow);
         }
 
-        const auto lanesNow = graph.getLanes();
-        if (lanesNow != lastSavedLanes) {
-            lastSavedLanes = lanesNow;
-
-            settings.setValue("lanes", juce::String(drumkick::serializeLanes(lanesNow)));
-        }
-
        #if JUCE_ANDROID
         const auto midiStatus = getAndroidMidiStatus();
         if (statusLabel.getText() != midiStatus)
@@ -2458,9 +3288,8 @@ private:
         barsMode = true;
         axisButton.setButtonText("Bars");
         graph.setVisibleMs(drumkick::defaultVisibleMs);
-        graph.setLanes({});
         lastSavedZoom = drumkick::defaultVisibleMs;
-        lastSavedLanes.clear();
+        applyKit(drumkick::defaultKit());
 
         settings.setValue("bpm", 120.0);
         settings.setValue("meter", drumkick::beatsPerBar);
@@ -2594,14 +3423,10 @@ private:
 
     void showPatternEditor(bool shouldShow) {
         const bool mainVisible = ! shouldShow;
-        auto lanes = graph.getLanes();
 
-        if (lanes.empty()) {
-            lanes = drumkick::defaultPatternLanes();
-            graph.setLanes(lanes);
-        }
-
-        patternEditor.setLanes(lanes);
+        kitEditor.cancelLearning();
+        kitEditor.setVisible(false);
+        patternEditor.setKit(drumkick::enabledKit(kit));
         patternEditor.setBounds(getLocalBounds());
         patternEditor.setVisible(shouldShow);
         graph.setPatternOverlay(patternEditor.getHits());
@@ -2616,12 +3441,42 @@ private:
         saveButton.setVisible(mainVisible);
         loadButton.setVisible(mainVisible);
         patternButton.setVisible(mainVisible);
+        kitButton.setVisible(mainVisible);
         statusLabel.setVisible(mainVisible);
         timingLabel.setVisible(mainVisible);
         graph.setVisible(mainVisible);
 
         if (shouldShow)
             patternEditor.toFront(true);
+    }
+
+    void showKitEditor(bool shouldShow) {
+        const bool mainVisible = ! shouldShow;
+
+        patternEditor.setVisible(false);
+        kitEditor.setKit(kit);
+        kitEditor.setBounds(getLocalBounds());
+        kitEditor.setVisible(shouldShow);
+        versionLabel.setVisible(mainVisible);
+        bpmLabel.setVisible(mainVisible);
+        bpmSlider.setVisible(mainVisible);
+        metroButton.setVisible(mainVisible);
+        startButton.setVisible(mainVisible);
+        meterButton.setVisible(mainVisible);
+        axisButton.setVisible(mainVisible);
+        resetButton.setVisible(mainVisible);
+        saveButton.setVisible(mainVisible);
+        loadButton.setVisible(mainVisible);
+        patternButton.setVisible(mainVisible);
+        kitButton.setVisible(mainVisible);
+        statusLabel.setVisible(mainVisible);
+        timingLabel.setVisible(mainVisible);
+        graph.setVisible(mainVisible);
+
+        if (shouldShow)
+            kitEditor.toFront(true);
+        else
+            kitEditor.cancelLearning();
     }
 
     juce::PropertiesFile settings { makeSettingsOptions() };
@@ -2637,7 +3492,9 @@ private:
     juce::TextButton saveButton;
     juce::TextButton loadButton;
     juce::TextButton patternButton;
+    juce::TextButton kitButton;
     PatternEditor patternEditor { settings };
+    KitEditor kitEditor { settings };
     juce::Label statusLabel;
     juce::Label timingLabel;
     juce::Rectangle<int> beatArea;
@@ -2646,7 +3503,8 @@ private:
     double gridOriginMs = 0.0;
     double lastRunStartSeen = 0.0;
     double lastSavedZoom = drumkick::defaultVisibleMs;
-    std::vector<int> lastSavedLanes;
+    std::vector<drumkick::KitDrum> kit;
+    std::atomic<int> pendingLearnNote { -1 };
     bool barsMode = true;
     bool metronomeWasRunningBeforeStop = false;
 

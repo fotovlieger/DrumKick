@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -224,6 +226,341 @@ namespace drumkick {
             case 59: return "Ride Cymbal 2";
             default: return "Note " + std::to_string(note);
         }
+    }
+
+    struct DrumDefinition {
+        const char* id;
+        const char* name;
+        const char* category;
+        int defaultNote;
+    };
+
+    inline const std::vector<DrumDefinition>& drumCatalog() {
+        static const std::vector<DrumDefinition> catalog {
+            { "kick", "Kick", "Drums", 36 },
+            { "snare.head", "Snare Head", "Drums", 38 },
+            { "snare.rim", "Snare Rim", "Drums", 40 },
+            { "snare.cross-stick", "Snare Cross Stick", "Drums", 37 },
+            { "snare.brush", "Snare Brush", "Drums", 23 },
+            { "tom.high", "High Tom", "Drums", 50 },
+            { "tom.mid", "Mid Tom", "Drums", 47 },
+            { "tom.low", "Low Tom", "Drums", 45 },
+            { "tom.floor", "Floor Tom", "Drums", 43 },
+            { "hihat.closed.bow", "Hi-Hat Closed Bow", "Hi-Hat", 42 },
+            { "hihat.closed.edge", "Hi-Hat Closed Edge", "Hi-Hat", 22 },
+            { "hihat.open.bow", "Hi-Hat Open Bow", "Hi-Hat", 46 },
+            { "hihat.open.edge", "Hi-Hat Open Edge", "Hi-Hat", 26 },
+            { "hihat.pedal", "Hi-Hat Pedal", "Hi-Hat", 44 },
+            { "crash1.bow", "Crash 1 Bow", "Cymbals", 49 },
+            { "crash1.edge", "Crash 1 Edge", "Cymbals", 55 },
+            { "crash1.bell", "Crash 1 Bell", "Cymbals", 54 },
+            { "crash2.bow", "Crash 2 Bow", "Cymbals", 57 },
+            { "crash2.edge", "Crash 2 Edge", "Cymbals", 52 },
+            { "crash2.bell", "Crash 2 Bell", "Cymbals", 56 },
+            { "ride.bow", "Ride Bow", "Cymbals", 51 },
+            { "ride.edge", "Ride Edge", "Cymbals", 59 },
+            { "ride.bell", "Ride Bell", "Cymbals", 53 }
+        };
+        return catalog;
+    }
+
+    inline const DrumDefinition* findCatalogDrum(const std::string& id) {
+        for (const auto& definition : drumCatalog())
+            if (id == definition.id)
+                return &definition;
+
+        return nullptr;
+    }
+
+    inline std::string lowercase(std::string text) {
+        for (auto& c : text)
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+
+        return text;
+    }
+
+    inline const DrumDefinition* findCatalogDrumByName(const std::string& name) {
+        const auto wanted = lowercase(name);
+
+        for (const auto& definition : drumCatalog())
+            if (lowercase(definition.name) == wanted)
+                return &definition;
+
+        return nullptr;
+    }
+
+    inline const DrumDefinition* catalogDrumForNote(int note) {
+        for (const auto& definition : drumCatalog())
+            if (definition.defaultNote == note)
+                return &definition;
+
+        return nullptr;
+    }
+
+    struct KitDrum {
+        std::string id;
+        int note = 36;
+        bool enabled = true;
+
+        bool operator==(const KitDrum& other) const {
+            return id == other.id && note == other.note && enabled == other.enabled;
+        }
+
+        bool operator!=(const KitDrum& other) const {
+            return ! (*this == other);
+        }
+    };
+
+    inline std::string kitDrumName(const KitDrum& drum) {
+        if (const auto* definition = findCatalogDrum(drum.id))
+            return definition->name;
+
+        static const std::string legacyPrefix = "legacy.";
+
+        if (drum.id.rfind(legacyPrefix, 0) == 0) {
+            const auto note = std::atoi(drum.id.c_str() + legacyPrefix.size());
+
+            if (note >= 0 && note < 128)
+                return drumName(note);
+        }
+
+        return drumName(drum.note);
+    }
+
+    inline std::vector<KitDrum> defaultKit() {
+        return {
+            { "kick", 36 },
+            { "snare.head", 38 },
+            { "hihat.closed.bow", 42 },
+            { "hihat.open.bow", 46 },
+            { "hihat.pedal", 44 },
+            { "tom.high", 50 },
+            { "tom.low", 45 },
+            { "tom.floor", 43 },
+            { "crash1.bow", 49 },
+            { "ride.bow", 51 }
+        };
+    }
+
+    inline bool kitHasId(const std::vector<KitDrum>& kit, const std::string& id, int exceptIndex = -1) {
+        for (size_t i = 0; i < kit.size(); ++i)
+            if (static_cast<int>(i) != exceptIndex && kit[i].id == id)
+                return true;
+
+        return false;
+    }
+
+    inline bool kitHasNote(const std::vector<KitDrum>& kit, int note, int exceptIndex = -1) {
+        for (size_t i = 0; i < kit.size(); ++i)
+            if (static_cast<int>(i) != exceptIndex && kit[i].note == note)
+                return true;
+
+        return false;
+    }
+
+    inline std::vector<KitDrum> enabledKit(const std::vector<KitDrum>& kit) {
+        std::vector<KitDrum> result;
+
+        for (const auto& drum : kit)
+            if (drum.enabled)
+                result.push_back(drum);
+
+        return result;
+    }
+
+    inline bool migrateKitDrum(KitDrum& drum) {
+        static const char* const removedIds[] = {
+            "hand-clap", "cowbell", "tambourine", "aux.head", "aux.rim"
+        };
+
+        for (const char* removedId : removedIds)
+            if (drum.id == removedId)
+                return false;
+
+        struct Alias {
+            const char* oldId;
+            const char* newId;
+            int oldDefaultNote;
+            int newDefaultNote;
+        };
+
+        static const Alias aliases[] = {
+            { "tom1.head", "tom.high", 48, 50 },
+            { "tom1.rim", "tom.high", 50, 50 },
+            { "tom2.head", "tom.low", 45, 45 },
+            { "tom2.rim", "tom.mid", 47, 47 },
+            { "tom3.head", "tom.floor", 43, 43 },
+            { "tom3.rim", "tom.floor", 58, 43 },
+            { "floor-tom", "tom.floor", 41, 43 }
+        };
+
+        for (const auto& alias : aliases) {
+            if (drum.id != alias.oldId)
+                continue;
+
+            if (drum.note == alias.oldDefaultNote)
+                drum.note = alias.newDefaultNote;
+
+            drum.id = alias.newId;
+            break;
+        }
+
+        return true;
+    }
+
+    inline std::vector<KitDrum> sanitizeKit(const std::vector<KitDrum>& input) {
+        std::vector<KitDrum> result;
+
+        for (auto drum : input) {
+            if (! migrateKitDrum(drum))
+                continue;
+
+            if (drum.id.empty() || drum.note < 0 || drum.note >= 128
+                || kitHasId(result, drum.id) || kitHasNote(result, drum.note))
+                continue;
+
+            result.push_back(drum);
+        }
+
+        return result;
+    }
+
+    inline const DrumDefinition* catalogDrumForLaneNote(int note) {
+        if (note == 48)
+            return findCatalogDrum("tom.high");
+
+        if (note == 47)
+            return findCatalogDrum("tom.mid");
+
+        if (note == 41 || note == 58)
+            return findCatalogDrum("tom.floor");
+
+        return catalogDrumForNote(note);
+    }
+
+    inline std::vector<KitDrum> kitFromLanes(const std::vector<int>& lanes) {
+        std::vector<KitDrum> result;
+
+        for (const int note : lanes) {
+            if (note < 0 || note >= 128 || kitHasNote(result, note))
+                continue;
+
+            if (const auto* definition = catalogDrumForLaneNote(note)) {
+                if (kitHasId(result, definition->id))
+                    continue;
+
+                result.push_back({ definition->id, note });
+            }
+            else {
+                result.push_back({ "legacy." + std::to_string(note), note });
+            }
+        }
+
+        return result;
+    }
+
+    inline void moveKitDrum(std::vector<KitDrum>& kit, int from, int to) {
+        if (from < 0 || to < 0 || from >= static_cast<int>(kit.size())
+            || to >= static_cast<int>(kit.size()) || from == to)
+            return;
+
+        const KitDrum drum = kit[static_cast<size_t>(from)];
+        kit.erase(kit.begin() + from);
+        kit.insert(kit.begin() + to, drum);
+    }
+
+    inline std::string serializeKit(const std::vector<KitDrum>& kit) {
+        std::string result;
+
+        for (size_t i = 0; i < kit.size(); ++i) {
+            if (i != 0)
+                result += ',';
+
+            result += kit[i].id;
+            result += ':';
+            result += std::to_string(kit[i].note);
+            result += ':';
+            result += kit[i].enabled ? '1' : '0';
+        }
+
+        return result;
+    }
+
+    inline std::string trimCopy(std::string text) {
+        while (! text.empty() && std::isspace(static_cast<unsigned char>(text.front())))
+            text.erase(text.begin());
+
+        while (! text.empty() && std::isspace(static_cast<unsigned char>(text.back())))
+            text.pop_back();
+
+        return text;
+    }
+
+    inline bool parseNoteNumber(const std::string& text, int& result) {
+        if (text.empty())
+            return false;
+
+        int value = 0;
+
+        for (const char c : text) {
+            if (c < '0' || c > '9')
+                return false;
+
+            value = value * 10 + (c - '0');
+
+            if (value >= 128)
+                return false;
+        }
+
+        result = value;
+        return true;
+    }
+
+    inline bool parseKit(const std::string& text, std::vector<KitDrum>& result) {
+        result.clear();
+
+        if (text.empty())
+            return true;
+
+        size_t start = 0;
+
+        while (start <= text.size()) {
+            size_t comma = text.find(',', start);
+
+            if (comma == std::string::npos)
+                comma = text.size();
+
+            const auto token = text.substr(start, comma - start);
+            const size_t firstColon = token.find(':');
+
+            if (firstColon != std::string::npos) {
+                const size_t secondColon = token.find(':', firstColon + 1);
+                const auto id = trimCopy(token.substr(0, firstColon));
+                const auto noteText = trimCopy(token.substr(
+                    firstColon + 1,
+                    secondColon == std::string::npos ? std::string::npos
+                                                     : secondColon - firstColon - 1));
+                const auto enabledText = secondColon == std::string::npos
+                                             ? std::string()
+                                             : trimCopy(token.substr(secondColon + 1));
+                int note = 0;
+                bool validEnabled = enabledText.empty() || enabledText == "0" || enabledText == "1";
+
+                if (! id.empty() && parseNoteNumber(noteText, note) && validEnabled) {
+                    const bool enabled = enabledText != "0";
+
+                    if (! kitHasId(result, id) && ! kitHasNote(result, note))
+                        result.push_back({ id, note, enabled });
+                }
+            }
+
+            if (comma == text.size())
+                break;
+
+            start = comma + 1;
+        }
+
+        return ! result.empty();
     }
 
     // Pure beat timing: advance() once per sample, returns the beat index that fires.

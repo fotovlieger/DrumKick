@@ -1,5 +1,6 @@
 #include "DrumLogic.h"
 
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <iostream>
@@ -145,6 +146,146 @@ int main() {
     assert(formatNoteInterval(125.0, 500.0) == "0.250");
     assert(formatNoteInterval(750.0, 500.0) == "1.500");
     assert(formatNoteInterval(330.0, 500.0) == "0.660");
+
+    // Common drum catalog: names, articulation variants and unique common notes.
+    {
+        const auto& catalog = drumCatalog();
+        assert(catalog.size() >= 20);
+        std::array<bool, 128> seenNotes {};
+        for (const auto& definition : catalog) {
+            assert(definition.id != nullptr && definition.name != nullptr);
+            assert(! seenNotes[static_cast<size_t>(definition.defaultNote)]);
+            seenNotes[static_cast<size_t>(definition.defaultNote)] = true;
+        }
+        const auto* crash1Bow = findCatalogDrum("crash1.bow");
+        const auto* crash1Edge = findCatalogDrum("crash1.edge");
+        const auto* crash2Bow = findCatalogDrum("crash2.bow");
+        const auto* crash2Edge = findCatalogDrum("crash2.edge");
+        const auto* rideBell = findCatalogDrum("ride.bell");
+        assert(crash1Bow != nullptr && crash1Bow->defaultNote == 49);
+        assert(std::string(crash1Bow->name) == "Crash 1 Bow");
+        assert(crash1Edge != nullptr && crash1Edge->defaultNote == 55);
+        assert(std::string(crash1Edge->name) == "Crash 1 Edge");
+        assert(crash2Bow != nullptr && crash2Bow->defaultNote == 57);
+        assert(crash2Edge != nullptr && crash2Edge->defaultNote == 52);
+        assert(rideBell != nullptr && rideBell->defaultNote == 53);
+        const auto* crash1Bell = findCatalogDrum("crash1.bell");
+        const auto* crash2Bell = findCatalogDrum("crash2.bell");
+        assert(crash1Bell != nullptr && crash1Bell->defaultNote == 54);
+        assert(std::string(crash1Bell->name) == "Crash 1 Bell");
+        assert(crash2Bell != nullptr && crash2Bell->defaultNote == 56);
+        assert(std::string(crash2Bell->name) == "Crash 2 Bell");
+        assert(findCatalogDrum("ride.bow") != nullptr);
+        assert(findCatalogDrumByName("crash 1 edge") == crash1Edge);
+        assert(kitDrumName({ "snare.head", 42 }) == "Snare Head");
+        assert(kitDrumName({ "legacy.41", 45 }) == "Low Floor Tom");
+
+        const auto* highTom = findCatalogDrumByName("High Tom");
+        const auto* midTom = findCatalogDrumByName("Mid Tom");
+        const auto* lowTom = findCatalogDrumByName("Low Tom");
+        const auto* floorTom = findCatalogDrumByName("Floor Tom");
+        assert(highTom != nullptr && highTom->defaultNote == 50);
+        assert(midTom != nullptr && midTom->defaultNote == 47);
+        assert(lowTom != nullptr && lowTom->defaultNote == 45);
+        assert(floorTom != nullptr && floorTom->defaultNote == 43);
+        assert(findCatalogDrum("cowbell") == nullptr);
+        assert(findCatalogDrum("hand-clap") == nullptr);
+        assert(findCatalogDrum("tambourine") == nullptr);
+        assert(findCatalogDrum("aux.head") == nullptr);
+        assert(findCatalogDrum("aux.rim") == nullptr);
+        assert(findCatalogDrum("tom1.rim") == nullptr);
+        assert(findCatalogDrum("tom2.rim") == nullptr);
+        assert(findCatalogDrum("tom3.rim") == nullptr);
+        for (const auto& definition : catalog)
+            assert(std::string(definition.category) != "Percussion");
+    }
+
+    // Kit persistence and migration from the old note-only lane list.
+    {
+        const auto kit = defaultKit();
+        assert(kit.size() == 10);
+        assert(kitDrumName(kit.front()) == "Kick");
+        assert(serializeKit(kit) == "kick:36:1,snare.head:38:1,hihat.closed.bow:42:1,hihat.open.bow:46:1,hihat.pedal:44:1,tom.high:50:1,tom.low:45:1,tom.floor:43:1,crash1.bow:49:1,ride.bow:51:1");
+
+        std::vector<KitDrum> parsed;
+        assert(parseKit(serializeKit(kit), parsed));
+        assert(parsed.size() == kit.size());
+        assert(parsed[1].id == "snare.head" && parsed[1].note == 38 && parsed[1].enabled);
+
+        assert(parseKit("", parsed) && parsed.empty());
+        assert(parseKit("kick:36,snare.head:38,kick:40,snare.rim:36,junk,bogus:999", parsed));
+        assert(parsed.size() == 2);
+        assert(parsed[0].id == "kick" && parsed[1].id == "snare.head");
+        assert(parsed[0].enabled && parsed[1].enabled);
+        assert(parseKit("kick:36:0,ride.bow:51:1,crash1.bell:54:x,snare.head:38:0", parsed));
+        assert(parsed.size() == 3);
+        assert(parsed[0].id == "kick" && ! parsed[0].enabled);
+        assert(parsed[1].id == "ride.bow" && parsed[1].enabled);
+        assert(parsed[2].id == "snare.head" && ! parsed[2].enabled);
+
+        auto toggledKit = kit;
+        toggledKit[0].enabled = false;
+        toggledKit[3].enabled = false;
+        std::vector<KitDrum> toggledParsed;
+        assert(parseKit(serializeKit(toggledKit), toggledParsed));
+        assert(toggledParsed == toggledKit);
+        const auto visible = enabledKit(toggledKit);
+        assert(visible.size() == kit.size() - 2);
+        assert(visible.front().id == "snare.head");
+
+        const auto migrated = kitFromLanes({ 36, 60, 38, 36 });
+        assert(migrated.size() == 3);
+        assert(migrated[0].id == "kick" && migrated[0].note == 36);
+        assert(migrated[1].id == "legacy.60" && migrated[1].note == 60);
+        assert(kitDrumName(migrated[1]) == "Note 60");
+        assert(migrated[2].id == "snare.head" && migrated[2].note == 38);
+
+        const auto sanitized = sanitizeKit({
+            { "kick", 36 }, { "kick", 38 }, { "snare.head", 36 }, { "snare.head", 38 }
+        });
+        assert(sanitized.size() == 2);
+        assert(sanitized[0].id == "kick" && sanitized[1].id == "snare.head");
+
+        const auto upgraded = sanitizeKit({
+            { "tom1.head", 48 }, { "tom2.rim", 47 }, { "tom3.head", 43 },
+            { "floor-tom", 41 }, { "cowbell", 56 }, { "aux.rim", 28 }
+        });
+        assert(upgraded.size() == 3);
+        assert(upgraded[0].id == "tom.high" && upgraded[0].note == 50);
+        assert(upgraded[1].id == "tom.mid" && upgraded[1].note == 47);
+        assert(upgraded[2].id == "tom.floor" && upgraded[2].note == 43);
+
+        const auto movedFloorTom = sanitizeKit({ { "tom.floor", 41, false } });
+        assert(movedFloorTom.size() == 1 && movedFloorTom[0].note == 41);
+        assert(! movedFloorTom[0].enabled);
+
+        const auto tomLanes = kitFromLanes({ 48, 47, 50, 45, 58, 43, 41 });
+        assert(tomLanes.size() == 4);
+        assert(tomLanes[0].id == "tom.high" && tomLanes[0].note == 48);
+        assert(tomLanes[1].id == "tom.mid" && tomLanes[1].note == 47);
+        assert(tomLanes[2].id == "tom.low" && tomLanes[2].note == 45);
+        assert(tomLanes[3].id == "tom.floor" && tomLanes[3].note == 58);
+    }
+
+    // Kit reordering preserves drum identities and notes.
+    {
+        auto kit = defaultKit();
+        kit[2].enabled = false;
+        const int last = static_cast<int>(kit.size()) - 1;
+        moveKitDrum(kit, 0, last);
+        assert(kit.front().id == "snare.head");
+        assert(kit.back().id == "kick" && kit.back().note == 36);
+        assert(kit[1].id == "hihat.closed.bow" && ! kit[1].enabled);
+        moveKitDrum(kit, last, 1);
+        assert(kit[1].id == "kick");
+        const auto unchanged = kit;
+        moveKitDrum(kit, -1, 2);
+        moveKitDrum(kit, 0, 99);
+        assert(kit == unchanged);
+        assert(kitHasNote(kit, 38));
+        assert(kitHasNote(kit, 38, 0) == false);
+        assert(kitHasNote(kit, 38, 1) == true);
+    }
 
     std::cout << "DrumKick logic tests passed\n";
     return 0;

@@ -12,20 +12,12 @@ int main() {
     assert(samplesPerBeat(5.0, 100.0) == samplesPerBeat(20.0, 100.0));
     assert(samplesPerBeat(1000.0, 100.0) == samplesPerBeat(400.0, 100.0));
 
-    assert(isDownbeat(0));
-    assert(!isDownbeat(1));
-    assert(isDownbeat(4));
-
     assert(drumName(36) == "Bass Drum 1");
     assert(drumName(38) == "Acoustic Snare");
     assert(drumName(200) == "Note 200");
 
     assert(std::abs(timeToX(1000.0, 1000.0, 5000.0, 100.0f, 500.0f) - 600.0f) < 0.001f);
     assert(std::abs(timeToX(0.0, 5000.0, 5000.0, 100.0f, 500.0f) - 100.0f) < 0.001f);
-    assert(isHitVisible(1000.0, 1000.0, 5000.0));
-    assert(isHitVisible(0.0, 5000.0, 5000.0));
-    assert(!isHitVisible(0.0, 5001.0, 5000.0));
-    assert(!isHitVisible(1001.0, 1000.0, 5000.0));
 
     // 120 bpm @ 100 Hz => one beat every 50 samples.
     BeatScheduler clock;
@@ -121,10 +113,6 @@ int main() {
                 assert(fired == -1);
         }
     }
-    assert(isDownbeat(0, 3));
-    assert(isDownbeat(3, 3));
-    assert(!isDownbeat(2, 3));
-
     // Lane list persistence serialisation / ordering.
     {
         const std::vector<int> lanes { 51, 42, 38, 36 };
@@ -134,6 +122,19 @@ int main() {
         assert(parseLanes("").empty());
         assert(parseLanes("38,junk,999,-5,38,36") == std::vector<int>({ 38, 36 }));
     }
+
+    // Pattern grid snapping to 1/16 lines, clamped to the bar.
+    assert(patternStepsPerBar == 16);
+    assert(patternStepAtX(-100.0f, 100.0f, 160.0f) == 0);
+    assert(patternStepAtX(104.0f, 100.0f, 160.0f) == 0);
+    assert(patternStepAtX(106.0f, 100.0f, 160.0f) == 1);
+    assert(patternStepAtX(260.0f, 100.0f, 160.0f) == 15);
+    assert(! defaultPatternLanes().empty());
+    assert(std::abs(patternStepToTimeMs(4, 0.0, 500.0) - 500.0) < 1e-9);
+    assert(patternStepAtTimeMs(500.0, 0.0, 500.0) == 4);
+    assert(patternStepAtTimeMs(0.0, 0.0, 500.0) == 0);
+    assert(patternStepAtTimeMs(-100.0, 0.0, 500.0) == 0);
+    assert(patternStepAtTimeMs(99999.0, 0.0, 500.0) == 800);
 
     // Interval formatting: always numeric with three decimals.
     assert(formatSecondsInterval(500.0) == "0.500");

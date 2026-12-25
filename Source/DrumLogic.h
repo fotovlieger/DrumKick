@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <functional>
 #include <string>
 #include <vector>
 
@@ -13,17 +12,44 @@ namespace drumkick {
     inline constexpr double minVisibleMs = 500.0;
     inline constexpr double maxVisibleMs = 120000.0;
     inline constexpr double defaultVisibleMs = 5000.0;
+    inline constexpr int patternStepsPerBar = 16;
+
+    struct PatternHit {
+        int note;
+        int step;
+    };
+
+    inline std::vector<int> defaultPatternLanes() {
+        return { 36, 38, 42, 46, 49 };
+    }
+
+    inline int patternStepAtX(float x, float graphX, float graphW) {
+        if (graphW <= 0.0f)
+            return 0;
+
+        const double position = (static_cast<double>(x) - static_cast<double>(graphX))
+                                / static_cast<double>(graphW) * patternStepsPerBar;
+        return std::clamp(static_cast<int>(std::lround(position)), 0, patternStepsPerBar - 1);
+    }
+
+    inline double patternStepToTimeMs(int step, double originMs, double beatMs) {
+        return originMs + static_cast<double>(step) * beatMs * 0.25;
+    }
+
+    inline int patternStepAtTimeMs(double timeMs, double originMs, double beatMs) {
+        if (beatMs <= 0.0)
+            return 0;
+
+        const double position = (timeMs - originMs) / (beatMs * 0.25);
+        return std::max(0, static_cast<int>(std::lround(position)));
+    }
 
     inline double clampBpm(double bpm) {
-        return bpm < 20.0 ? 20.0 : (bpm > 400.0 ? 400.0 : bpm);
+        return std::clamp(bpm, 20.0, 400.0);
     }
 
     inline double samplesPerBeat(double bpm, double sampleRate) {
         return 60.0 / clampBpm(bpm) * sampleRate;
-    }
-
-    inline bool isDownbeat(int beatIndex, int beatsPerBarCount = beatsPerBar) {
-        return beatsPerBarCount > 0 && beatIndex % beatsPerBarCount == 0;
     }
 
     // Maps a hit at hitMs onto a rolling graph whose right edge is nowMs.
@@ -32,14 +58,8 @@ namespace drumkick {
         return graphX + graphW - static_cast<float>(age / windowMs * graphW);
     }
 
-    inline bool isHitVisible(double hitMs, double nowMs, double windowMs) {
-        const double age = nowMs - hitMs;
-        return age >= 0.0 && age <= windowMs;
-    }
-
     inline double clampVisibleMs(double visibleMs) {
-        return visibleMs < minVisibleMs ? minVisibleMs
-                                        : (visibleMs > maxVisibleMs ? maxVisibleMs : visibleMs);
+        return std::clamp(visibleMs, minVisibleMs, maxVisibleMs);
     }
 
     // Returns the right edge that keeps focalTimeMs at the same screen x while zooming.
@@ -50,7 +70,7 @@ namespace drumkick {
 
     inline double clampViewEndMs(double viewEndMs, double visibleMs, double latestEndMs) {
         const double minEnd = latestEndMs - bufferMs + visibleMs;
-        return viewEndMs < minEnd ? minEnd : (viewEndMs > latestEndMs ? latestEndMs : viewEndMs);
+        return std::clamp(viewEndMs, minEnd, latestEndMs);
     }
 
     inline double niceTickMs(double visibleMs) {
@@ -223,8 +243,7 @@ namespace drumkick {
             if (samplesToNextBeat <= 0.0) {
                 const int fired = nextBeat;
                 nextBeat = (nextBeat + 1) % (beatsPerBar > 0 ? beatsPerBar : 1);
-                samplesToNextBeat += samplesPerBeat(bpm, sampleRate);
-                samplesToNextBeat -= 1.0;
+                samplesToNextBeat += samplesPerBeat(bpm, sampleRate) - 1.0;
                 return fired;
             }
 

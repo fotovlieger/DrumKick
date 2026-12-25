@@ -81,6 +81,42 @@ namespace {
         }
     };
 
+    float maxLaneHeightPx() {
+        if (auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()) {
+            const double dpi = display->dpi > 0.0 ? display->dpi : 96.0;
+            const double scale = display->scale > 0.0 ? display->scale : 1.0;
+            return static_cast<float>(8.0 * 0.7 * dpi / 25.4 / scale);
+        }
+
+        return 48.0f;
+    }
+
+    juce::Rectangle<float> graphGeometryFor(const juce::Rectangle<int>& graphBounds) {
+        constexpr float labelWidth = 118.0f;
+        constexpr float topPad = 12.0f;
+        constexpr float bottomPad = 38.0f;
+
+        const float x = static_cast<float>(graphBounds.getX()) + labelWidth + 8.0f;
+        const float w = juce::jmax(10.0f, static_cast<float>(graphBounds.getWidth()) - labelWidth - 8.0f - 12.0f);
+        const float h = juce::jmax(10.0f, static_cast<float>(graphBounds.getHeight()) - topPad - bottomPad);
+        return { x, static_cast<float>(graphBounds.getY()) + topPad, w, h };
+    }
+
+    float graphRowHeightFor(float graphHeight, int laneCount) {
+        if (laneCount <= 0)
+            return 0.0f;
+
+        return juce::jmin(graphHeight / static_cast<float>(laneCount), maxLaneHeightPx());
+    }
+
+    float graphAxisYFor(float graphTop, float graphH, float rowH, int laneCount) {
+        if (laneCount <= 0)
+            return graphTop + graphH;
+
+        const float lanesBottom = graphTop + rowH * static_cast<float>(laneCount);
+        return juce::jmin(lanesBottom + 16.0f, graphTop + graphH);
+    }
+
     juce::PropertiesFile::Options makeSettingsOptions() {
         juce::PropertiesFile::Options options;
         options.applicationName = "DrumKick";
@@ -92,7 +128,373 @@ namespace {
     }
 }
 
-class HitGraph : public juce::Component
+struct TimelineGridConfig {
+    double originMs = 0.0;
+    double beatMs = 500.0;
+    int beatsPerBar = drumkick::beatsPerBar;
+    bool barsMode = true;
+    bool showSixteenths = false;
+};
+
+void drawTimelineGrid(juce::Graphics& g, const juce::Rectangle<float>& geometry, float axisY,
+                      double viewEndMs, double visibleMs, const TimelineGridConfig& grid) {
+    const float graphX = geometry.getX();
+    const float graphW = geometry.getWidth();
+    const float graphTop = geometry.getY();
+    const double leftTime = viewEndMs - visibleMs;
+    const double rightTime = viewEndMs;
+    const double beatMsSafe = juce::jmax(1.0, grid.beatMs);
+    const int beatsPerBarSafe = juce::jmax(1, grid.beatsPerBar);
+    const int lineTop = juce::roundToInt(graphTop);
+    const int lineBottom = juce::roundToInt(axisY);
+
+    const auto colourBarLine = juce::Colour(0xff5f6b82);
+    const auto colourQuarterLine = juce::Colour(0xff3c4454);
+    const auto colourEighthLine = juce::Colour(0xff2a303b);
+    const auto colourSixteenthLine = juce::Colour(0xff232832);
+
+    const auto drawDottedLine = [&](float x, juce::Colour colour) {
+        const int xi = juce::roundToInt(x);
+        if (xi < static_cast<int>(graphX) || xi > static_cast<int>(graphX + graphW))
+            return;
+
+        g.setColour(colour);
+        for (int y = lineTop; y < lineBottom; y += 8)
+            g.fillRect(juce::Rectangle<float>(static_cast<float>(xi),
+                                              static_cast<float>(y),
+                                              1.0f,
+                                              static_cast<float>(juce::jmin(y + 3, lineBottom) - y)));
+    };
+
+    const auto drawSolidLine = [&](float x, juce::Colour colour) {
+        if (x < graphX || x > graphX + graphW)
+            return;
+
+        g.setColour(colour);
+        g.drawVerticalLine(juce::roundToInt(x), graphTop, axisY);
+    };
+
+    g.setFont(11.0f);
+
+    const auto drawLabel = [&](float x, const juce::String& text, juce::Colour colour) {
+        g.setColour(colour);
+        const int labelX = juce::jlimit(static_cast<int>(graphX),
+                                        static_cast<int>(graphX + graphW - 56.0f),
+                                        juce::roundToInt(x) - 28);
+        g.drawText(text, labelX, static_cast<int>(axisY + 3.0f), 56, 14,
+                   juce::Justification::centred);
+    };
+
+    if (grid.showSixteenths) {
+        const double sixteenthMs = beatMsSafe * 0.25;
+        const double sixteenthPixelSpacing = sixteenthMs / visibleMs * graphW;
+        if (sixteenthPixelSpacing >= 8.0) {
+            const long long firstSixteenth = static_cast<long long>(
+                std::floor((leftTime - grid.originMs) / sixteenthMs));
+            const long long lastSixteenth = static_cast<long long>(
+                std::floor((rightTime - grid.originMs) / sixteenthMs));
+
+            if (lastSixteenth - firstSixteenth <= 8000) {
+                for (long long k = firstSixteenth; k <= lastSixteenth; ++k) {
+                    if ((k & 1LL) == 0)
+                        continue;
+
+                    const double t = grid.originMs + static_cast<double>(k) * sixteenthMs;
+                    drawDottedLine(drumkick::timeToX(t, viewEndMs, visibleMs, graphX, graphW),
+                                   colourSixteenthLine);
+                }
+            }
+        }
+    }
+
+    const double eighthMs = beatMsSafe * 0.5;
+    const double eighthPixelSpacing = eighthMs / visibleMs * graphW;
+    if (eighthPixelSpacing >= 8.0) {
+        const long long firstEighth = static_cast<long long>(
+            std::floor((leftTime - grid.originMs) / eighthMs));
+        const long long lastEighth = static_cast<long long>(
+            std::floor((rightTime - grid.originMs) / eighthMs));
+
+        if (lastEighth - firstEighth <= 4000) {
+            for (long long k = firstEighth; k <= lastEighth; ++k) {
+                if ((k & 1LL) == 0)
+                    continue;
+
+                const double t = grid.originMs + static_cast<double>(k) * eighthMs;
+                drawDottedLine(drumkick::timeToX(t, viewEndMs, visibleMs, graphX, graphW),
+                               colourEighthLine);
+            }
+        }
+    }
+
+    const double beatPixelSpacing = beatMsSafe / visibleMs * graphW;
+    if (beatPixelSpacing >= 4.0) {
+        const long long firstBeat = static_cast<long long>(
+            std::floor((leftTime - grid.originMs) / beatMsSafe));
+        const long long lastBeat = static_cast<long long>(
+            std::floor((rightTime - grid.originMs) / beatMsSafe));
+
+        if (lastBeat - firstBeat <= 4000) {
+            for (long long k = firstBeat; k <= lastBeat; ++k) {
+                const long long inBar = ((k % beatsPerBarSafe) + beatsPerBarSafe) % beatsPerBarSafe;
+                if (grid.barsMode && inBar == 0)
+                    continue;
+
+                const double t = grid.originMs + static_cast<double>(k) * beatMsSafe;
+                drawSolidLine(drumkick::timeToX(t, viewEndMs, visibleMs, graphX, graphW),
+                              colourQuarterLine);
+            }
+        }
+    }
+
+    if (grid.barsMode) {
+        const double barMs = beatMsSafe * beatsPerBarSafe;
+        const double barPixels = barMs / visibleMs * graphW;
+        const int labelStep = barPixels >= 44.0
+                                  ? 1
+                                  : static_cast<int>(std::ceil(44.0 / juce::jmax(1.0, barPixels)));
+
+        const long long firstBar = static_cast<long long>(
+            std::floor((leftTime - grid.originMs) / barMs));
+        const long long lastBar = static_cast<long long>(
+            std::floor((rightTime - grid.originMs) / barMs));
+
+        if (lastBar - firstBar <= 2000) {
+            for (long long b = firstBar; b <= lastBar; ++b) {
+                const double t = grid.originMs + static_cast<double>(b) * barMs;
+                const float x = drumkick::timeToX(t, viewEndMs, visibleMs, graphX, graphW);
+                drawSolidLine(x, colourBarLine);
+
+                if (((b % labelStep) + labelStep) % labelStep == 0)
+                    drawLabel(x, juce::String(b + 1), juce::Colour(0xffe6eaf0));
+            }
+        }
+    }
+    else {
+        const double tickMs = drumkick::niceTickMs(visibleMs);
+        const double tickPixels = tickMs / visibleMs * graphW;
+        const int labelStep = tickPixels >= 44.0
+                                  ? 1
+                                  : static_cast<int>(std::ceil(44.0 / juce::jmax(1.0, tickPixels)));
+        const int decimals = tickMs >= 1000.0
+                                 ? 0
+                                 : (tickMs >= 100.0 && std::fmod(tickMs, 100.0) == 0.0 ? 1 : 2);
+
+        const long long firstTick = static_cast<long long>(
+            std::floor((leftTime - grid.originMs) / tickMs));
+        const long long lastTick = static_cast<long long>(
+            std::floor((rightTime - grid.originMs) / tickMs));
+
+        if (lastTick - firstTick <= 2000) {
+            for (long long k = firstTick; k <= lastTick; ++k) {
+                const double t = grid.originMs + static_cast<double>(k) * tickMs;
+                const float x = drumkick::timeToX(t, viewEndMs, visibleMs, graphX, graphW);
+                drawSolidLine(x, colourBarLine);
+
+                if (((k % labelStep) + labelStep) % labelStep == 0) {
+                    const double seconds = static_cast<double>(k) * tickMs / 1000.0;
+                    drawLabel(x, juce::String(seconds, decimals) + "s", juce::Colour(0xffe6eaf0));
+                }
+            }
+        }
+    }
+}
+
+class TimelineGraphComponent : public juce::Component
+{
+public:
+    double getVisibleMs() const { return visibleMs; }
+
+    void setVisibleMs(double ms) {
+        visibleMs = clampVisibleForComponent(ms);
+        viewEndMs = isViewFixed() ? constrainViewEnd(viewEndMs, visibleMs) : getLiveViewEndMs();
+        repaint();
+    }
+
+    void mouseDown(const juce::MouseEvent& e) override {
+        const int id = e.source.getIndex();
+        touches[id] = e.position;
+
+        if (handleMouseDownCustom(e))
+            return;
+
+        if (touches.size() == 1) {
+            dragStartX = dragLastX = e.position.x;
+            didPan = false;
+            tapPointer = id;
+            tapStartPos = e.position;
+            tapMoved = false;
+        }
+        else if (touches.size() == 2) {
+            tapPointer = -1;
+            tapMoved = true;
+            beginPinch();
+        }
+    }
+
+    void mouseDrag(const juce::MouseEvent& e) override {
+        const int id = e.source.getIndex();
+        touches[id] = e.position;
+
+        if (id == tapPointer && e.position.getDistanceFrom(tapStartPos) > 8.0f)
+            tapMoved = true;
+
+        if (handleMouseDragCustom(e))
+            return;
+
+        if (touches.size() >= 2) {
+            if (! pinching)
+                beginPinch();
+
+            updatePinch();
+            return;
+        }
+
+        if (touches.size() != 1)
+            return;
+
+        if (pinching) {
+            pinching = false;
+            dragStartX = dragLastX = e.position.x;
+            didPan = false;
+        }
+
+        const float dx = e.position.x - dragLastX;
+
+        if (! didPan) {
+            if (std::abs(e.position.x - dragStartX) < 6.0f)
+                return;
+
+            didPan = true;
+            onPanStarted();
+        }
+
+        panByPixels(dx);
+        dragLastX = e.position.x;
+    }
+
+    void mouseUp(const juce::MouseEvent& e) override {
+        if (handleMouseUpCustom(e))
+            return;
+
+        const int id = e.source.getIndex();
+        const bool wasTap = id == tapPointer && ! tapMoved && ! didPan && touches.size() == 1;
+
+        if (id == tapPointer)
+            tapPointer = -1;
+
+        touches.erase(id);
+
+        if (wasTap) {
+            didPan = false;
+            pinching = false;
+            handleGraphTap(e.position);
+            return;
+        }
+
+        if (touches.size() < 2)
+            pinching = false;
+
+        if (touches.size() == 1) {
+            const auto& remaining = touches.begin()->second;
+            dragStartX = dragLastX = remaining.x;
+            didPan = false;
+        }
+        else if (touches.empty()) {
+            didPan = false;
+        }
+    }
+
+protected:
+    virtual juce::Rectangle<float> getGeometry() const = 0;
+    virtual double clampVisibleForComponent(double ms) const = 0;
+    virtual double constrainViewEnd(double endMs, double visible) const = 0;
+    virtual bool isViewFixed() const = 0;
+    virtual double getLiveViewEndMs() const = 0;
+    virtual void handleGraphTap(const juce::Point<float>& pos) = 0;
+    virtual bool handleMouseDownCustom(const juce::MouseEvent&) { return false; }
+    virtual bool handleMouseDragCustom(const juce::MouseEvent&) { return false; }
+    virtual bool handleMouseUpCustom(const juce::MouseEvent&) { return false; }
+    virtual void onPanStarted() {}
+
+    double xToTimeMs(float x) const {
+        const auto geometry = getGeometry();
+        const double fraction = (geometry.getRight() - static_cast<double>(x)) / geometry.getWidth();
+        return viewEndMs - fraction * visibleMs;
+    }
+
+    void panByPixels(float dx) {
+        const auto geometry = getGeometry();
+        const double deltaMs = static_cast<double>(dx) / geometry.getWidth() * visibleMs;
+        viewEndMs = constrainViewEnd(viewEndMs - deltaMs, visibleMs);
+        repaint();
+    }
+
+    double viewEndMs = 0.0;
+    double liveEndMs = 0.0;
+    double stoppedEndMs = 0.0;
+    double visibleMs = drumkick::defaultVisibleMs;
+
+    std::map<int, juce::Point<float>> touches;
+    float pinchStartDist = 1.0f;
+    double pinchStartVisibleMs = drumkick::defaultVisibleMs;
+    double pinchStartViewEndMs = 0.0;
+    double pinchStartTimeMs = 0.0;
+    bool pinching = false;
+
+    float dragStartX = 0.0f;
+    float dragLastX = 0.0f;
+    bool didPan = false;
+    bool tapMoved = false;
+    int tapPointer = -1;
+    juce::Point<float> tapStartPos;
+
+private:
+    void beginPinch() {
+        if (touches.size() < 2)
+            return;
+
+        auto it = touches.begin();
+        const auto p1 = it->second;
+        ++it;
+        const auto p2 = it->second;
+
+        pinchStartDist = juce::jmax(1.0f, p1.getDistanceFrom(p2));
+        pinchStartVisibleMs = visibleMs;
+        pinchStartViewEndMs = viewEndMs;
+        pinchStartTimeMs = xToTimeMs((p1.x + p2.x) * 0.5f);
+        pinching = true;
+    }
+
+    void updatePinch() {
+        if (! pinching || touches.size() < 2)
+            return;
+
+        auto it = touches.begin();
+        const auto p1 = it->second;
+        ++it;
+        const auto p2 = it->second;
+
+        const float dist = juce::jmax(1.0f, p1.getDistanceFrom(p2));
+        const double newVisible = clampVisibleForComponent(pinchStartVisibleMs
+                                                           * pinchStartDist / dist);
+        double newEnd = getLiveViewEndMs();
+
+        if (isViewFixed()) {
+            newEnd = drumkick::zoomViewEndMs(pinchStartViewEndMs,
+                                             pinchStartVisibleMs,
+                                             newVisible,
+                                             pinchStartTimeMs);
+            newEnd = constrainViewEnd(newEnd, newVisible);
+        }
+
+        visibleMs = newVisible;
+        viewEndMs = newEnd;
+        repaint();
+    }
+};
+
+class HitGraph : public TimelineGraphComponent
 #if ! JUCE_ANDROID
                  , private juce::Timer
 #endif
@@ -133,11 +535,7 @@ public:
             hits.erase(hits.begin(), hits.begin() + 4000);
 
         hits.push_back({ note, timeMs });
-
-        if (! laneSeen[static_cast<size_t>(note)]) {
-            laneSeen[static_cast<size_t>(note)] = true;
-            lanes.push_back(note);
-        }
+        ensureLane(note);
     }
 
     void setStopped(bool shouldStop) {
@@ -181,8 +579,6 @@ public:
 
     std::function<void(bool)> onStoppedChanged;
 
-    double getVisibleMs() const { return visibleMs; }
-
     std::vector<int> getLanes() const {
         const juce::SpinLock::ScopedLockType lock(hitLock);
         return lanes;
@@ -194,12 +590,8 @@ public:
             lanes.clear();
             laneSeen.fill(false);
 
-            for (const int note : newLanes) {
-                if (note >= 0 && note < 128 && ! laneSeen[static_cast<size_t>(note)]) {
-                    laneSeen[static_cast<size_t>(note)] = true;
-                    lanes.push_back(note);
-                }
-            }
+            for (const int note : newLanes)
+                ensureLane(note);
         }
 
         repaint();
@@ -208,8 +600,8 @@ public:
     std::function<void()> onLanesReordered;
     std::function<void(double)> onTimeOriginChanged;
 
-    void setVisibleMs(double ms) {
-        visibleMs = drumkick::clampVisibleMs(ms);
+    void setPatternOverlay(const std::vector<drumkick::PatternHit>& newHits) {
+        patternOverlayHits = newHits;
         repaint();
     }
 
@@ -338,11 +730,7 @@ public:
 
             for (const auto& loaded : loadedHits) {
                 hits.push_back({ loaded.note, newOrigin + loaded.relTimeMs });
-
-                if (! laneSeen[static_cast<size_t>(loaded.note)]) {
-                    laneSeen[static_cast<size_t>(loaded.note)] = true;
-                    lanes.push_back(loaded.note);
-                }
+                ensureLane(loaded.note);
             }
 
             std::sort(hits.begin(), hits.end(),
@@ -400,47 +788,7 @@ public:
         g.setColour(juce::Colour(0xff252932));
         g.drawRect(graphX, graphTop, graphW, graphH, 1.0f);
 
-        const double leftTime = viewEndMs - visibleMs;
-        const double rightTime = viewEndMs;
         const double beatMsSafe = juce::jmax(1.0, beatMs);
-        const int lineTop = juce::roundToInt(graphTop);
-        const int lineBottom = juce::roundToInt(axisY);
-
-        const auto colourBarLine = juce::Colour(0xff5f6b82);
-        const auto colourQuarterLine = juce::Colour(0xff3c4454);
-        const auto colourEighthLine = juce::Colour(0xff2a303b);
-
-        const auto drawDottedLine = [&](float x, juce::Colour colour) {
-            const int xi = juce::roundToInt(x);
-            if (xi < static_cast<int>(graphX) || xi > static_cast<int>(graphX + graphW))
-                return;
-
-            g.setColour(colour);
-            for (int y = lineTop; y < lineBottom; y += 8)
-                g.fillRect(juce::Rectangle<float>(static_cast<float>(xi),
-                                                  static_cast<float>(y),
-                                                  1.0f,
-                                                  static_cast<float>(juce::jmin(y + 3, lineBottom) - y)));
-        };
-
-        const auto drawSolidLine = [&](float x, juce::Colour colour) {
-            if (x < graphX || x > graphX + graphW)
-                return;
-
-            g.setColour(colour);
-            g.drawVerticalLine(juce::roundToInt(x), graphTop, axisY);
-        };
-
-        g.setFont(11.0f);
-
-        const auto drawLabel = [&](float x, const juce::String& text, juce::Colour colour) {
-            g.setColour(colour);
-            const int labelX = juce::jlimit(static_cast<int>(graphX),
-                                            static_cast<int>(graphX + graphW - 56.0f),
-                                            juce::roundToInt(x) - 28);
-            g.drawText(text, labelX, static_cast<int>(axisY + 3.0f), 56, 14,
-                       juce::Justification::centred);
-        };
 
         const auto intervalText = [&](double deltaMs) {
             return barsMode ? juce::String(drumkick::formatNoteInterval(deltaMs, beatMsSafe))
@@ -454,99 +802,8 @@ public:
             g.drawLine(toX, y, toX + dir * 3.5f, y + 2.5f, 1.2f);
         };
 
-        // 1/8 notes: dotted lines, skipped when too dense to be useful.
-        const double eighthMs = beatMsSafe * 0.5;
-        const double eighthPixelSpacing = eighthMs / visibleMs * graphW;
-        if (eighthPixelSpacing >= 8.0) {
-            const long long firstEighth = static_cast<long long>(
-                std::floor((leftTime - gridOriginMs) / eighthMs));
-            const long long lastEighth = static_cast<long long>(
-                std::floor((rightTime - gridOriginMs) / eighthMs));
-
-            if (lastEighth - firstEighth <= 4000) {
-                for (long long k = firstEighth; k <= lastEighth; ++k) {
-                    if ((k & 1LL) == 0)
-                        continue; // on a quarter-note beat
-
-                    const double t = gridOriginMs + static_cast<double>(k) * eighthMs;
-                    drawDottedLine(drumkick::timeToX(t, viewEndMs, visibleMs, graphX, graphW),
-                                   colourEighthLine);
-                }
-            }
-        }
-
-        // 1/4 notes: solid lines (in Bars mode the measure beats are drawn brighter below).
-        const double beatPixelSpacing = beatMsSafe / visibleMs * graphW;
-        if (beatPixelSpacing >= 4.0) {
-            const long long firstBeat = static_cast<long long>(
-                std::floor((leftTime - gridOriginMs) / beatMsSafe));
-            const long long lastBeat = static_cast<long long>(
-                std::floor((rightTime - gridOriginMs) / beatMsSafe));
-
-            if (lastBeat - firstBeat <= 4000) {
-                for (long long k = firstBeat; k <= lastBeat; ++k) {
-                    const long long inBar = ((k % gridBeatsPerBar) + gridBeatsPerBar) % gridBeatsPerBar;
-                    if (barsMode && inBar == 0)
-                        continue;
-
-                    const double t = gridOriginMs + static_cast<double>(k) * beatMsSafe;
-                    drawSolidLine(drumkick::timeToX(t, viewEndMs, visibleMs, graphX, graphW),
-                                  colourQuarterLine);
-                }
-            }
-        }
-
-        if (barsMode) {
-            const double barMs = beatMsSafe * gridBeatsPerBar;
-            const double barPixels = barMs / visibleMs * graphW;
-            const int labelStep = barPixels >= 44.0
-                                      ? 1
-                                      : static_cast<int>(std::ceil(44.0 / juce::jmax(1.0, barPixels)));
-
-            const long long firstBar = static_cast<long long>(
-                std::floor((leftTime - gridOriginMs) / barMs));
-            const long long lastBar = static_cast<long long>(
-                std::floor((rightTime - gridOriginMs) / barMs));
-
-            if (lastBar - firstBar <= 2000) {
-                for (long long b = firstBar; b <= lastBar; ++b) {
-                    const double t = gridOriginMs + static_cast<double>(b) * barMs;
-                    const float x = drumkick::timeToX(t, viewEndMs, visibleMs, graphX, graphW);
-                    drawSolidLine(x, colourBarLine);
-
-                    if (((b % labelStep) + labelStep) % labelStep == 0)
-                        drawLabel(x, juce::String(b + 1), juce::Colour(0xffe6eaf0));
-                }
-            }
-        }
-        else {
-            const double tickMs = drumkick::niceTickMs(visibleMs);
-            const double tickPixels = tickMs / visibleMs * graphW;
-            const int labelStep = tickPixels >= 44.0
-                                      ? 1
-                                      : static_cast<int>(std::ceil(44.0 / juce::jmax(1.0, tickPixels)));
-            const int decimals = tickMs >= 1000.0
-                                     ? 0
-                                     : (tickMs >= 100.0 && std::fmod(tickMs, 100.0) == 0.0 ? 1 : 2);
-
-            const long long firstTick = static_cast<long long>(
-                std::floor((leftTime - gridOriginMs) / tickMs));
-            const long long lastTick = static_cast<long long>(
-                std::floor((rightTime - gridOriginMs) / tickMs));
-
-            if (lastTick - firstTick <= 2000) {
-                for (long long k = firstTick; k <= lastTick; ++k) {
-                    const double t = gridOriginMs + static_cast<double>(k) * tickMs;
-                    const float x = drumkick::timeToX(t, viewEndMs, visibleMs, graphX, graphW);
-                    drawSolidLine(x, colourBarLine);
-
-                    if (((k % labelStep) + labelStep) % labelStep == 0) {
-                        const double seconds = static_cast<double>(k) * tickMs / 1000.0;
-                        drawLabel(x, juce::String(seconds, decimals) + "s", juce::Colour(0xffe6eaf0));
-                    }
-                }
-            }
-        }
+        drawTimelineGrid(g, geometry, axisY, viewEndMs, visibleMs,
+                         { gridOriginMs, beatMs, gridBeatsPerBar, barsMode, false });
 
         if (lanesScratch.empty()) {
             g.setColour(juce::Colour(0xff6b7382));
@@ -588,7 +845,7 @@ public:
         const float intervalFontSize = rowH >= 28.0f ? 10.0f : 9.0f;
         const juce::Font intervalFont { juce::FontOptions(intervalFontSize) };
 
-        const auto drawIntervalLabel = [&](float x1, float x2, double deltaMs, float y,
+        const auto drawIntervalLabel = [&](float x1, float x2, double deltaMs, float y, float clearance,
                                            juce::Colour arrowColour, juce::Colour textColour) {
             if (deltaMs <= 0.0)
                 return;
@@ -599,10 +856,9 @@ public:
             const juce::String text = intervalText(deltaMs);
             const float textW = juce::GlyphArrangement::getStringWidth(intervalFont, text);
             const float gap = x2 - x1;
-            const float lineClear = 4.0f;
             const float minArrow = 7.0f;
             const float labelPad = 5.0f;
-            const float need = textW + 2.0f * labelPad + 2.0f * minArrow + 2.0f * lineClear;
+            const float need = textW + 2.0f * labelPad + 2.0f * minArrow + 2.0f * clearance;
 
             if (gap < need)
                 return;
@@ -610,8 +866,8 @@ public:
             const float midX = (x1 + x2) * 0.5f;
             const float labelLeft = midX - textW * 0.5f;
             const float labelRight = midX + textW * 0.5f;
-            const float leftArrowEnd = x1 + lineClear;
-            const float rightArrowEnd = x2 - lineClear;
+            const float leftArrowEnd = x1 + clearance;
+            const float rightArrowEnd = x2 - clearance;
             const float leftArrowStart = labelLeft - labelPad;
             const float rightArrowStart = labelRight + labelPad;
 
@@ -663,7 +919,7 @@ public:
         for (size_t i = 0; i + 1 < markers.size(); ++i) {
             const float x1 = drumkick::timeToX(markers[i].timeMs, viewEndMs, visibleMs, graphX, graphW);
             const float x2 = drumkick::timeToX(markers[i + 1].timeMs, viewEndMs, visibleMs, graphX, graphW);
-            drawIntervalLabel(x1, x2, markers[i + 1].timeMs - markers[i].timeMs, axisY - 8.0f,
+            drawIntervalLabel(x1, x2, markers[i + 1].timeMs - markers[i].timeMs, axisY - 8.0f, 4.0f,
                               juce::Colour(0xff9aa6ba), juce::Colour(0xfff2f5fa));
         }
 
@@ -689,7 +945,7 @@ public:
                 const auto& b = markers[static_cast<size_t>(second)];
                 const float x1 = drumkick::timeToX(a.timeMs, viewEndMs, visibleMs, graphX, graphW);
                 const float x2 = drumkick::timeToX(b.timeMs, viewEndMs, visibleMs, graphX, graphW);
-                drawIntervalLabel(x1, x2, b.timeMs - a.timeMs, axisY - 8.0f - rowH / 3.0f,
+                drawIntervalLabel(x1, x2, b.timeMs - a.timeMs, axisY - 8.0f - rowH / 3.0f, 4.0f,
                                   juce::Colour(0xffffd166), juce::Colour(0xffffd166));
             }
         }
@@ -702,6 +958,58 @@ public:
 
             lastHitTimeScratch.assign(lanesScratch.size(), -1.0);
             lastHitXScratch.assign(lanesScratch.size(), 0.0f);
+
+            if (! patternOverlayHits.empty() && beatMs > 0.0 && gridBeatsPerBar > 0) {
+                const int stepsPerBar = gridBeatsPerBar * 4;
+                long long maxStep = 0;
+
+                for (const auto& hit : patternOverlayHits)
+                    maxStep = juce::jmax(maxStep, static_cast<long long>(hit.step));
+
+                const long long loopSteps = ((maxStep / stepsPerBar) + 1) * stepsPerBar;
+                const double stepMs = beatMs * 0.25;
+                const double loopMs = static_cast<double>(loopSteps) * stepMs;
+
+                if (loopMs > 0.0) {
+                    const double leftTime = viewEndMs - visibleMs;
+                    const double rightTime = viewEndMs;
+                    const long long firstRep = juce::jmax(
+                        0LL, static_cast<long long>(
+                                 std::floor((leftTime - gridOriginMs) / loopMs)));
+                    const long long lastRep = static_cast<long long>(
+                        std::floor((rightTime - gridOriginMs) / loopMs));
+
+                    if (lastRep - firstRep <= 4000) {
+                        constexpr float overlayHalf = 4.5f;
+
+                        for (long long rep = firstRep; rep <= lastRep; ++rep) {
+                            const double repOrigin = gridOriginMs + static_cast<double>(rep) * loopMs;
+
+                            for (const auto& hit : patternOverlayHits) {
+                                if (hit.note < 0 || hit.note >= 128 || hit.step < 0)
+                                    continue;
+
+                                const int row = rowForNote[static_cast<size_t>(hit.note)];
+                                if (row < 0)
+                                    continue;
+
+                                const double timeMs = repOrigin + static_cast<double>(hit.step) * stepMs;
+                                if (timeMs < leftTime || timeMs > rightTime)
+                                    continue;
+
+                                const float x = drumkick::timeToX(timeMs, viewEndMs, visibleMs,
+                                                                  graphX, graphW);
+                                const float y = graphTop + static_cast<float>(row) * rowH + rowH * 0.5f;
+                                g.setColour(noteColour(hit.note).darker(0.5f));
+                                g.drawLine(x - overlayHalf, y - overlayHalf,
+                                           x + overlayHalf, y + overlayHalf, 1.8f);
+                                g.drawLine(x - overlayHalf, y + overlayHalf,
+                                           x + overlayHalf, y - overlayHalf, 1.8f);
+                            }
+                        }
+                    }
+                }
+            }
 
             for (const auto& hit : visibleScratch) {
                 const int row = rowForNote[static_cast<size_t>(hit.note)];
@@ -717,44 +1025,10 @@ public:
                 double& lastTime = lastHitTimeScratch[static_cast<size_t>(row)];
                 float& lastX = lastHitXScratch[static_cast<size_t>(row)];
 
-                if (lastTime >= 0.0) {
-                    const double deltaMs = hit.timeMs - lastTime;
-
-                    if (deltaMs > 0.0 && lastX >= graphX + radius && x <= graphX + graphW - radius) {
-                        const juce::String text = intervalText(deltaMs);
-                        const float textW = juce::GlyphArrangement::getStringWidth(intervalFont, text);
-                        const float gap = x - lastX;
-                        const float dotClear = radius + 4.0f;
-                        const float minArrow = 7.0f;
-                        const float labelPad = 5.0f;
-                        const float need = textW + 2.0f * labelPad + 2.0f * minArrow + 2.0f * dotClear;
-
-                        if (gap >= need) {
-                            const float midX = (lastX + x) * 0.5f;
-                            const float labelLeft = midX - textW * 0.5f;
-                            const float labelRight = midX + textW * 0.5f;
-                            const float leftArrowEnd = lastX + dotClear;
-                            const float rightArrowEnd = x - dotClear;
-                            const float leftArrowStart = labelLeft - labelPad;
-                            const float rightArrowStart = labelRight + labelPad;
-
-                            if (leftArrowStart - leftArrowEnd >= minArrow
-                                && rightArrowEnd - rightArrowStart >= minArrow) {
-                                g.setColour(juce::Colour(0xff9aa6ba));
-                                drawArrow(leftArrowStart, leftArrowEnd, true, y);
-                                drawArrow(rightArrowStart, rightArrowEnd, false, y);
-
-                                g.setColour(juce::Colour(0xff15171c));
-                                g.fillRect(juce::Rectangle<float>(labelLeft - 2.0f, y - 7.0f, textW + 4.0f, 14.0f));
-                                g.setColour(juce::Colour(0xfff2f5fa));
-                                g.setFont(intervalFont);
-                                g.drawText(text, juce::roundToInt(labelLeft), juce::roundToInt(y - 7.0f),
-                                           juce::jmax(1, juce::roundToInt(textW) + 1), 14,
-                                           juce::Justification::centred);
-                            }
-                        }
-                    }
-                }
+                if (lastTime >= 0.0 && hit.timeMs > lastTime
+                    && lastX >= graphX + radius && x <= graphX + graphW - radius)
+                    drawIntervalLabel(lastX, x, hit.timeMs - lastTime, y, radius + 4.0f,
+                                      juce::Colour(0xff9aa6ba), juce::Colour(0xfff2f5fa));
 
                 lastTime = hit.timeMs;
                 lastX = x;
@@ -776,9 +1050,8 @@ public:
         }
     }
 
-    void mouseDown(const juce::MouseEvent& e) override {
+    bool handleMouseDownCustom(const juce::MouseEvent& e) override {
         const int id = e.source.getIndex();
-        touches[id] = e.position;
 
         if (touches.size() == 1) {
             const int row = laneIndexAtY(e.position.y);
@@ -787,30 +1060,19 @@ public:
                 laneDragPointer = id;
                 laneDragIndex = row;
                 repaint();
-                return;
+                return true;
             }
-
-            dragStartX = dragLastX = e.position.x;
-            didPan = false;
-            tapPointer = id;
-            tapStartPos = e.position;
-            tapMoved = false;
         }
         else if (touches.size() == 2) {
             laneDragPointer = -1;
             laneDragIndex = -1;
-            tapPointer = -1;
-            tapMoved = true;
-            beginPinch();
         }
+
+        return false;
     }
 
-    void mouseDrag(const juce::MouseEvent& e) override {
+    bool handleMouseDragCustom(const juce::MouseEvent& e) override {
         const int id = e.source.getIndex();
-        touches[id] = e.position;
-
-        if (id == tapPointer && e.position.getDistanceFrom(tapStartPos) > 8.0f)
-            tapMoved = true;
 
         if (id == laneDragPointer && touches.size() == 1) {
             const int row = laneIndexAtY(e.position.y);
@@ -821,82 +1083,48 @@ public:
             }
 
             repaint();
-            return;
+            return true;
         }
 
-        if (touches.size() >= 2) {
-            if (! pinching)
-                beginPinch();
-
-            updatePinch();
-            return;
-        }
-
-        if (touches.size() != 1)
-            return;
-
-        if (pinching) {
-            pinching = false;
-            dragStartX = dragLastX = e.position.x;
-            didPan = false;
-        }
-
-        const float dx = e.position.x - dragLastX;
-
-        if (! didPan) {
-            if (std::abs(e.position.x - dragStartX) < 6.0f)
-                return;
-
-            didPan = true;
-
-            if (! stopped.load(std::memory_order_relaxed))
-                setStopped(true);
-        }
-
-        panByPixels(dx);
-        dragLastX = e.position.x;
+        return false;
     }
 
-    void mouseUp(const juce::MouseEvent& e) override {
+    bool handleMouseUpCustom(const juce::MouseEvent& e) override {
         const int id = e.source.getIndex();
 
-        if (id == laneDragPointer) {
-            touches.erase(id);
-            laneDragPointer = -1;
-            laneDragIndex = -1;
-
-            if (onLanesReordered)
-                onLanesReordered();
-
-            repaint();
-            return;
-        }
-
-        const bool wasTap = id == tapPointer && ! tapMoved && ! didPan && touches.size() == 1;
-
-        if (id == tapPointer)
-            tapPointer = -1;
+        if (id != laneDragPointer)
+            return false;
 
         touches.erase(id);
+        laneDragPointer = -1;
+        laneDragIndex = -1;
 
-        if (wasTap) {
-            didPan = false;
-            pinching = false;
-            handleGraphTap(e.position);
-            return;
-        }
+        if (onLanesReordered)
+            onLanesReordered();
 
-        if (touches.size() < 2)
-            pinching = false;
+        repaint();
+        return true;
+    }
 
-        if (touches.size() == 1) {
-            const auto& remaining = touches.begin()->second;
-            dragStartX = dragLastX = remaining.x;
-            didPan = false;
-        }
-        else if (touches.empty()) {
-            didPan = false;
-        }
+    void onPanStarted() override {
+        if (! stopped.load(std::memory_order_relaxed))
+            setStopped(true);
+    }
+
+    double clampVisibleForComponent(double ms) const override {
+        return drumkick::clampVisibleMs(ms);
+    }
+
+    double constrainViewEnd(double endMs, double visible) const override {
+        return drumkick::clampViewEndMs(endMs, visible, stoppedEndMs);
+    }
+
+    bool isViewFixed() const override {
+        return stopped.load(std::memory_order_relaxed);
+    }
+
+    double getLiveViewEndMs() const override {
+        return liveEndMs;
     }
 
 private:
@@ -928,48 +1156,16 @@ private:
     }
    #endif
 
-    juce::Rectangle<float> getGeometry() const {
-        constexpr float labelWidth = 118.0f;
-        constexpr float topPad = 12.0f;
-        constexpr float bottomPad = 38.0f;
-
-        const float x = labelWidth + 8.0f;
-        const float w = juce::jmax(10.0f, static_cast<float>(getWidth()) - x - 12.0f);
-        const float h = juce::jmax(10.0f, static_cast<float>(getHeight()) - topPad - bottomPad);
-
-        return { x, topPad, w, h };
-    }
-
-    float getMaxLaneHeightPx() const {
-        if (auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()) {
-            const double dpi = display->dpi > 0.0 ? display->dpi : 96.0;
-            const double scale = display->scale > 0.0 ? display->scale : 1.0;
-            return static_cast<float>(8.0 * 0.7 * dpi / 25.4 / scale);
-        }
-
-        return 48.0f;
+    juce::Rectangle<float> getGeometry() const override {
+        return graphGeometryFor(getLocalBounds());
     }
 
     float getRowHeight(int laneCount) const {
-        if (laneCount <= 0)
-            return 0.0f;
-
-        const auto geometry = getGeometry();
-        return juce::jmin(geometry.getHeight() / static_cast<float>(laneCount), getMaxLaneHeightPx());
+        return graphRowHeightFor(getGeometry().getHeight(), laneCount);
     }
 
     float getAxisY(float graphTop, float graphH, float rowH, int laneCount) const {
-        if (laneCount <= 0)
-            return graphTop + graphH;
-
-        const float lanesBottom = graphTop + rowH * static_cast<float>(laneCount);
-        return juce::jmin(lanesBottom + 16.0f, graphTop + graphH);
-    }
-
-    double xToTimeMs(float x) const {
-        const auto geometry = getGeometry();
-        const double fraction = (geometry.getRight() - static_cast<double>(x)) / geometry.getWidth();
-        return viewEndMs - fraction * visibleMs;
+        return graphAxisYFor(graphTop, graphH, rowH, laneCount);
     }
 
     int laneIndexAtY(float y) const {
@@ -983,14 +1179,21 @@ private:
             return -1;
 
         const auto geometry = getGeometry();
-        const float rowH = juce::jmin(geometry.getHeight() / static_cast<float>(count),
-                                      getMaxLaneHeightPx());
+        const float rowH = getRowHeight(count);
         const float localY = y - geometry.getY();
 
         if (localY < 0.0f || localY >= rowH * static_cast<float>(count))
             return -1;
 
         return juce::jlimit(0, count - 1, static_cast<int>(localY / rowH));
+    }
+
+    void ensureLane(int note) {
+        if (note < 0 || note >= 128 || laneSeen[static_cast<size_t>(note)])
+            return;
+
+        laneSeen[static_cast<size_t>(note)] = true;
+        lanes.push_back(note);
     }
 
     void moveLane(int from, int to) {
@@ -1162,7 +1365,7 @@ private:
         repaint();
     }
 
-    void handleGraphTap(const juce::Point<float>& pos) {
+    void handleGraphTap(const juce::Point<float>& pos) override {
         for (size_t i = 0; i < markerLabelBounds.size() && i < markers.size(); ++i) {
             if (markerLabelBounds[i].contains(pos)) {
                 openMarkerDialog(static_cast<int>(i));
@@ -1239,56 +1442,6 @@ private:
         addMarker(foundNote ? bestTime : xToTimeMs(pos.x));
     }
 
-    void beginPinch() {
-        if (touches.size() < 2)
-            return;
-
-        auto it = touches.begin();
-        const auto p1 = it->second;
-        ++it;
-        const auto p2 = it->second;
-
-        pinchStartDist = juce::jmax(1.0f, p1.getDistanceFrom(p2));
-        pinchStartVisibleMs = visibleMs;
-        pinchStartViewEndMs = viewEndMs;
-        pinchStartTimeMs = xToTimeMs((p1.x + p2.x) * 0.5f);
-        pinching = true;
-    }
-
-    void updatePinch() {
-        if (! pinching || touches.size() < 2)
-            return;
-
-        auto it = touches.begin();
-        const auto p1 = it->second;
-        ++it;
-        const auto p2 = it->second;
-
-        const float dist = juce::jmax(1.0f, p1.getDistanceFrom(p2));
-        const double newVisible = drumkick::clampVisibleMs(pinchStartVisibleMs
-                                                           * pinchStartDist / dist);
-        double newEnd = liveEndMs;
-
-        if (stopped.load(std::memory_order_relaxed)) {
-            newEnd = drumkick::zoomViewEndMs(pinchStartViewEndMs,
-                                             pinchStartVisibleMs,
-                                             newVisible,
-                                             pinchStartTimeMs);
-            newEnd = drumkick::clampViewEndMs(newEnd, newVisible, stoppedEndMs);
-        }
-
-        visibleMs = newVisible;
-        viewEndMs = newEnd;
-        repaint();
-    }
-
-    void panByPixels(float dx) {
-        const auto geometry = getGeometry();
-        const double deltaMs = static_cast<double>(dx) / geometry.getWidth() * visibleMs;
-        viewEndMs = drumkick::clampViewEndMs(viewEndMs - deltaMs, visibleMs, stoppedEndMs);
-        repaint();
-    }
-
     juce::SpinLock hitLock;
     std::vector<Hit> hits;
     std::array<bool, 128> laneSeen {};
@@ -1305,10 +1458,7 @@ private:
     int nextMarkerNumber = 1;
     std::unique_ptr<juce::AlertWindow> markerDialog;
 
-    double viewEndMs = 0.0;
-    double liveEndMs = 0.0;
-    double stoppedEndMs = 0.0;
-    double visibleMs = drumkick::defaultVisibleMs;
+    std::vector<drumkick::PatternHit> patternOverlayHits;
     double lastPruneMs = 0.0;
 
     double gridOriginMs = 0.0;
@@ -1318,25 +1468,406 @@ private:
 
     std::atomic<bool> stopped { true };
 
-    std::map<int, juce::Point<float>> touches;
-    float pinchStartDist = 1.0f;
-    double pinchStartVisibleMs = drumkick::defaultVisibleMs;
-    double pinchStartViewEndMs = 0.0;
-    double pinchStartTimeMs = 0.0;
-    bool pinching = false;
-
-    float dragStartX = 0.0f;
-    float dragLastX = 0.0f;
-    bool didPan = false;
-    bool tapMoved = false;
-    int tapPointer = -1;
-    juce::Point<float> tapStartPos;
     int laneDragPointer = -1;
     int laneDragIndex = -1;
 
    #if JUCE_ANDROID
     std::unique_ptr<juce::VBlankAttachment> vblank;
    #endif
+};
+
+class PatternEditor : public TimelineGraphComponent
+{
+public:
+    explicit PatternEditor(juce::PropertiesFile& settingsToUse) : settings(settingsToUse) {
+        loadButton.setButtonText("Load");
+        loadButton.onClick = [this] { chooseLoadFile(); };
+        addAndMakeVisible(loadButton);
+
+        saveButton.setButtonText("Save");
+        saveButton.onClick = [this] { chooseSaveFile(); };
+        addAndMakeVisible(saveButton);
+
+        clearButton.setButtonText("Clear");
+        clearButton.onClick = [this] {
+            hits.clear();
+            repaint();
+        };
+        addAndMakeVisible(clearButton);
+
+        doneButton.setButtonText("Done");
+        doneButton.onClick = [this] {
+            if (onDone)
+                onDone();
+        };
+        addAndMakeVisible(doneButton);
+    }
+
+    std::function<void()> onDone;
+
+    void setLanes(const std::vector<int>& newLanes) {
+        lanes = newLanes.empty() ? drumkick::defaultPatternLanes() : newLanes;
+        repaint();
+    }
+
+    void setGrid(double newBeatMs, int newBeatsPerBar) {
+        newBeatMs = juce::jmax(1.0, newBeatMs);
+        newBeatsPerBar = juce::jmax(1, newBeatsPerBar);
+
+        if (gridBeatMs == newBeatMs && gridBeatsPerBar == newBeatsPerBar)
+            return;
+
+        gridBeatMs = newBeatMs;
+        gridBeatsPerBar = newBeatsPerBar;
+
+        if (! viewInitialised) {
+            viewInitialised = true;
+            visibleMs = clampVisibleForComponent(gridBeatMs * gridBeatsPerBar);
+            viewEndMs = visibleMs;
+        }
+        else {
+            visibleMs = clampVisibleForComponent(visibleMs);
+            viewEndMs = constrainViewEnd(viewEndMs, visibleMs);
+        }
+
+        repaint();
+    }
+
+    const std::vector<drumkick::PatternHit>& getHits() const {
+        return hits;
+    }
+
+    void paint(juce::Graphics& g) override {
+        g.fillAll(juce::Colour(0xff15171c));
+
+        g.setColour(juce::Colour(0xffe6eaf0));
+        g.setFont(17.0f);
+        g.drawText("Drum Pattern", 14, 10, juce::jmax(0, getWidth() - 400), 34,
+                   juce::Justification::centredLeft);
+
+        const auto graphArea = getGraphArea();
+        const auto geometry = getGeometry();
+        const float graphX = geometry.getX();
+        const float graphW = geometry.getWidth();
+        const float graphTop = geometry.getY();
+        const float graphH = geometry.getHeight();
+        const int laneCount = static_cast<int>(lanes.size());
+        const float rowH = graphRowHeightFor(graphH, laneCount);
+        const float axisY = graphAxisYFor(graphTop, graphH, rowH, laneCount);
+
+        g.setColour(juce::Colour(0xff252932));
+        g.drawRect(graphX, graphTop, graphW, graphH, 1.0f);
+
+        if (laneCount == 0) {
+            g.setColour(juce::Colour(0xff6b7382));
+            g.setFont(15.0f);
+            g.drawText("No drum lanes", static_cast<int>(graphX), static_cast<int>(graphTop),
+                       static_cast<int>(graphW), static_cast<int>(graphH),
+                       juce::Justification::centred);
+            return;
+        }
+
+        drawTimelineGrid(g, geometry, axisY, viewEndMs, visibleMs,
+                         { 0.0, gridBeatMs, gridBeatsPerBar, true, true });
+
+        const float labelFontSize = rowH >= 18.0f ? 12.0f : (rowH >= 12.0f ? 10.0f : 8.0f);
+        const int labelX = graphArea.getX() + 4;
+        const int labelW = static_cast<int>(graphX) - graphArea.getX() - 12;
+
+        for (int row = 0; row < laneCount; ++row) {
+            const float y = graphTop + static_cast<float>(row) * rowH;
+            g.setColour(juce::Colour(0xff20242c));
+            g.drawHorizontalLine(juce::roundToInt(y + rowH * 0.5f), graphX, graphX + graphW);
+            g.setColour(juce::Colour(0xffc3c9d4));
+            g.setFont(labelFontSize);
+            g.drawText(drumkick::drumName(lanes[static_cast<size_t>(row)]),
+                       labelX, static_cast<int>(y), labelW,
+                       juce::jmax(12, static_cast<int>(rowH)),
+                       juce::Justification::centredLeft);
+        }
+
+        std::array<int, 128> rowForNote;
+        rowForNote.fill(-1);
+
+        for (int row = 0; row < laneCount; ++row)
+            rowForNote[static_cast<size_t>(lanes[static_cast<size_t>(row)])] = row;
+
+        constexpr float crossHalf = 5.0f;
+
+        for (const auto& hit : hits) {
+            if (hit.note < 0 || hit.note >= 128)
+                continue;
+
+            const int row = rowForNote[static_cast<size_t>(hit.note)];
+
+            if (row < 0 || hit.step < 0)
+                continue;
+
+            const double timeMs = drumkick::patternStepToTimeMs(hit.step, 0.0, gridBeatMs);
+
+            if (timeMs < viewEndMs - visibleMs || timeMs > viewEndMs)
+                continue;
+
+            const float x = drumkick::timeToX(timeMs, viewEndMs, visibleMs, graphX, graphW);
+            const float y = graphTop + static_cast<float>(row) * rowH + rowH * 0.5f;
+            g.setColour(noteColour(hit.note));
+            g.drawLine(x - crossHalf, y - crossHalf, x + crossHalf, y + crossHalf, 2.0f);
+            g.drawLine(x - crossHalf, y + crossHalf, x + crossHalf, y - crossHalf, 2.0f);
+        }
+    }
+
+    void resized() override {
+        auto top = getLocalBounds().reduced(12).removeFromTop(48);
+        doneButton.setBounds(top.removeFromRight(84).reduced(0, 8));
+        top.removeFromRight(6);
+        clearButton.setBounds(top.removeFromRight(64).reduced(0, 8));
+        top.removeFromRight(6);
+        saveButton.setBounds(top.removeFromRight(64).reduced(0, 8));
+        top.removeFromRight(6);
+        loadButton.setBounds(top.removeFromRight(64).reduced(0, 8));
+    }
+
+private:
+    void handleGraphTap(const juce::Point<float>& pos) override {
+        const auto geometry = getGeometry();
+        constexpr float startTolerance = 16.0f;
+
+        if (pos.x < geometry.getX() - startTolerance || pos.x > geometry.getRight())
+            return;
+
+        const int row = laneIndexAtY(pos.y);
+
+        if (row < 0)
+            return;
+
+        const int step = drumkick::patternStepAtTimeMs(xToTimeMs(pos.x), 0.0, gridBeatMs);
+        toggleHit(lanes[static_cast<size_t>(row)], step);
+        repaint();
+    }
+
+    double clampVisibleForComponent(double ms) const override {
+        return drumkick::clampVisibleMs(ms);
+    }
+
+    double constrainViewEnd(double endMs, double visible) const override {
+        return juce::jmax(visible, endMs);
+    }
+
+    bool isViewFixed() const override {
+        return true;
+    }
+
+    double getLiveViewEndMs() const override {
+        return viewEndMs;
+    }
+
+    juce::Rectangle<int> getGraphArea() const {
+        auto area = getLocalBounds().reduced(12);
+        area.removeFromTop(48);
+        area.removeFromTop(20);
+        area.removeFromTop(4);
+        return area;
+    }
+
+    juce::Rectangle<float> getGeometry() const override {
+        return graphGeometryFor(getGraphArea());
+    }
+
+    int laneIndexAtY(float y) const {
+        const int count = static_cast<int>(lanes.size());
+
+        if (count <= 0)
+            return -1;
+
+        const auto geometry = getGeometry();
+        const float rowH = graphRowHeightFor(geometry.getHeight(), count);
+        const float localY = y - geometry.getY();
+
+        if (localY < 0.0f || localY >= rowH * static_cast<float>(count))
+            return -1;
+
+        return juce::jlimit(0, count - 1, static_cast<int>(localY / rowH));
+    }
+
+    void toggleHit(int note, int step) {
+        const auto it = std::find_if(hits.begin(), hits.end(),
+                                     [note, step](const drumkick::PatternHit& hit) {
+                                         return hit.note == note && hit.step == step;
+                                     });
+
+        if (it != hits.end()) {
+            hits.erase(it);
+        }
+        else {
+            hits.push_back({ note, step });
+        }
+    }
+
+    juce::String serializePattern() const {
+        juce::DynamicObject::Ptr root = new juce::DynamicObject();
+        root->setProperty("format", "DrumKickPattern");
+        root->setProperty("version", 1);
+
+        juce::Array<juce::var> hitsArray;
+        hitsArray.ensureStorageAllocated(static_cast<int>(hits.size()));
+
+        for (const auto& hit : hits) {
+            juce::DynamicObject::Ptr obj = new juce::DynamicObject();
+            obj->setProperty("note", hit.note);
+            obj->setProperty("step", hit.step);
+            hitsArray.add(juce::var(obj.get()));
+        }
+
+        root->setProperty("hits", hitsArray);
+        return juce::JSON::toString(juce::var(root.get()), true);
+    }
+
+    bool loadPattern(const juce::String& json) {
+        const auto parsed = juce::JSON::parse(json);
+        auto* root = parsed.getDynamicObject();
+
+        if (root == nullptr || root->getProperty("format").toString() != "DrumKickPattern")
+            return false;
+
+        std::vector<drumkick::PatternHit> loadedHits;
+
+        if (auto* hitsArray = root->getProperty("hits").getArray()) {
+            for (const auto& item : *hitsArray) {
+                auto* obj = item.getDynamicObject();
+
+                if (obj == nullptr)
+                    continue;
+
+                const int note = static_cast<int>(obj->getProperty("note"));
+                const int step = static_cast<int>(obj->getProperty("step"));
+
+                if (note < 0 || note >= 128 || step < 0)
+                    continue;
+
+                const bool duplicate = std::any_of(
+                    loadedHits.begin(), loadedHits.end(),
+                    [note, step](const drumkick::PatternHit& hit) {
+                        return hit.note == note && hit.step == step;
+                    });
+                if (! duplicate)
+                    loadedHits.push_back({ note, step });
+            }
+        }
+
+        hits = std::move(loadedHits);
+        repaint();
+        return true;
+    }
+
+    bool useNativeFileChooser() const {
+       #if JUCE_ANDROID
+        return false;
+       #else
+        return true;
+       #endif
+    }
+
+    juce::File defaultPatternDirectory() const {
+        auto dir = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+                       .getChildFile("patterns");
+        dir.createDirectory();
+        return dir;
+    }
+
+    juce::File rememberedDirectory() const {
+        const auto saved = settings.getValue("patternDirectory", "");
+
+        if (saved.isNotEmpty()) {
+            juce::File dir(saved);
+
+            if (dir.isDirectory())
+                return dir;
+        }
+
+        return defaultPatternDirectory();
+    }
+
+    void rememberDirectoryOf(const juce::File& file) {
+        const auto parent = file.getParentDirectory();
+
+        if (parent == juce::File())
+            return;
+
+        settings.setValue("patternDirectory", parent.getFullPathName());
+        settings.saveIfNeeded();
+    }
+
+    void chooseSaveFile() {
+        const auto dir = rememberedDirectory();
+        const auto name = juce::Time::getCurrentTime().formatted("%Y%m%d_%H%M%S") + ".drumpat";
+        fileChooser = std::make_unique<juce::FileChooser>("Save pattern", dir.getChildFile(name),
+                                                          "*.drumpat", useNativeFileChooser(),
+                                                          false, this);
+        juce::Component::SafePointer<PatternEditor> safeThis(this);
+        fileChooser->launchAsync(juce::FileBrowserComponent::saveMode
+                                     | juce::FileBrowserComponent::canSelectFiles
+                                     | juce::FileBrowserComponent::warnAboutOverwriting,
+                                 [safeThis](const juce::FileChooser& chooser) {
+                                     if (safeThis == nullptr)
+                                         return;
+
+                                     auto file = chooser.getResult();
+
+                                     if (file == juce::File())
+                                         return;
+
+                                     if (file.getFileExtension().isEmpty())
+                                         file = file.withFileExtension(".drumpat");
+
+                                     safeThis->rememberDirectoryOf(file);
+
+                                     if (! file.replaceWithText(safeThis->serializePattern())) {
+                                         juce::AlertWindow::showMessageBoxAsync(
+                                             juce::MessageBoxIconType::WarningIcon, "Save failed",
+                                             "Could not write " + file.getFileName(), "OK",
+                                             safeThis.getComponent());
+                                     }
+                                 });
+    }
+
+    void chooseLoadFile() {
+        const auto dir = rememberedDirectory();
+        fileChooser = std::make_unique<juce::FileChooser>("Load pattern", dir, "*.drumpat",
+                                                          useNativeFileChooser(), false, this);
+        juce::Component::SafePointer<PatternEditor> safeThis(this);
+        fileChooser->launchAsync(juce::FileBrowserComponent::openMode
+                                     | juce::FileBrowserComponent::canSelectFiles,
+                                 [safeThis](const juce::FileChooser& chooser) {
+                                     if (safeThis == nullptr)
+                                         return;
+
+                                     const auto file = chooser.getResult();
+
+                                     if (! file.existsAsFile())
+                                         return;
+
+                                     safeThis->rememberDirectoryOf(file);
+
+                                     if (! safeThis->loadPattern(file.loadFileAsString())) {
+                                         juce::AlertWindow::showMessageBoxAsync(
+                                             juce::MessageBoxIconType::WarningIcon, "Load failed",
+                                             "Could not read " + file.getFileName(), "OK",
+                                             safeThis.getComponent());
+                                     }
+                                 });
+    }
+
+    juce::PropertiesFile& settings;
+    std::vector<int> lanes;
+    std::vector<drumkick::PatternHit> hits;
+    double gridBeatMs = 500.0;
+    int gridBeatsPerBar = drumkick::beatsPerBar;
+    bool viewInitialised = false;
+    std::unique_ptr<juce::FileChooser> fileChooser;
+    juce::TextButton loadButton;
+    juce::TextButton saveButton;
+    juce::TextButton clearButton;
+    juce::TextButton doneButton;
 };
 
 #if JUCE_ANDROID
@@ -1413,18 +1944,15 @@ class MainComponent : public juce::AudioAppComponent,
 {
 public:
     MainComponent() {
-        timelineOriginRenderMs = juce::Time::getMillisecondCounterHiRes();
-        gridOriginMs = timelineOriginRenderMs;
+        gridOriginMs = juce::Time::getMillisecondCounterHiRes();
 
-        settings = std::make_unique<juce::PropertiesFile>(makeSettingsOptions());
-
-        const double savedBpm = juce::jlimit(40.0, 240.0, settings->getDoubleValue("bpm", 120.0));
-        const int savedMeter = settings->getIntValue("meter", drumkick::beatsPerBar) == 3 ? 3 : drumkick::beatsPerBar;
-        barsMode = settings->getBoolValue("bars", true);
-        const double savedZoom = drumkick::clampVisibleMs(settings->getDoubleValue("zoom", drumkick::defaultVisibleMs));
+        const double savedBpm = juce::jlimit(40.0, 240.0, settings.getDoubleValue("bpm", 120.0));
+        const int savedMeter = settings.getIntValue("meter", drumkick::beatsPerBar) == 3 ? 3 : drumkick::beatsPerBar;
+        barsMode = settings.getBoolValue("bars", true);
+        const double savedZoom = drumkick::clampVisibleMs(settings.getDoubleValue("zoom", drumkick::defaultVisibleMs));
         lastSavedZoom = savedZoom;
 
-        const auto loadedLanes = drumkick::parseLanes(settings->getValue("lanes", "").toStdString());
+        const auto loadedLanes = drumkick::parseLanes(settings.getValue("lanes", "").toStdString());
         lastSavedLanes = loadedLanes;
 
         bpmLabel.setText("BPM", juce::dontSendNotification);
@@ -1438,15 +1966,13 @@ public:
         metro.bpm.store(static_cast<float>(savedBpm), std::memory_order_relaxed);
         bpmSlider.onValueChange = [this] {
             metro.bpm.store(static_cast<float>(bpmSlider.getValue()), std::memory_order_relaxed);
-            if (settings != nullptr)
-                settings->setValue("bpm", bpmSlider.getValue());
+            settings.setValue("bpm", bpmSlider.getValue());
             updateGraphGrid();
             if (graph.isStopped())
                 graph.repaint();
         };
         bpmSlider.onDragEnd = [this] {
-            if (settings != nullptr)
-                settings->saveIfNeeded();
+            settings.saveIfNeeded();
         };
         bpmSlider.setColour(juce::Slider::backgroundColourId, juce::Colour(0xff3c4454));
         bpmSlider.setColour(juce::Slider::trackColourId, juce::Colour(0xff4db8ff));
@@ -1470,10 +1996,8 @@ public:
             const int newMeter = metro.beatsPerBar.load(std::memory_order_relaxed) == 4 ? 3 : 4;
             metro.beatsPerBar.store(newMeter, std::memory_order_relaxed);
             meterButton.setButtonText(newMeter == 4 ? "4/4" : "3/4");
-            if (settings != nullptr) {
-                settings->setValue("meter", newMeter);
-                settings->saveIfNeeded();
-            }
+            settings.setValue("meter", newMeter);
+            settings.saveIfNeeded();
             repaint(beatArea);
             updateGraphGrid();
             if (graph.isStopped())
@@ -1485,10 +2009,8 @@ public:
         axisButton.onClick = [this] {
             barsMode = ! barsMode;
             axisButton.setButtonText(barsMode ? "Bars" : "Secs");
-            if (settings != nullptr) {
-                settings->setValue("bars", barsMode);
-                settings->saveIfNeeded();
-            }
+            settings.setValue("bars", barsMode);
+            settings.saveIfNeeded();
             updateGraphGrid();
             graph.repaint();
         };
@@ -1505,6 +2027,13 @@ public:
         loadButton.setButtonText("Load");
         loadButton.onClick = [this] { showLoadMenu(); };
         addAndMakeVisible(loadButton);
+
+        patternButton.setButtonText("Pattern");
+        patternButton.onClick = [this] { showPatternEditor(true); };
+        addAndMakeVisible(patternButton);
+
+        patternEditor.onDone = [this] { showPatternEditor(false); };
+        addChildComponent(patternEditor);
 
         statusLabel.setFont(juce::FontOptions(12.0f));
         statusLabel.setColour(juce::Label::textColourId, juce::Colour(0xff9aa3b2));
@@ -1524,15 +2053,12 @@ public:
             const auto lanes = graph.getLanes();
             lastSavedLanes = lanes;
 
-            if (settings != nullptr) {
-                settings->setValue("lanes", juce::String(drumkick::serializeLanes(lanes)));
-                settings->saveIfNeeded();
-            }
+            settings.setValue("lanes", juce::String(drumkick::serializeLanes(lanes)));
+            settings.saveIfNeeded();
         };
 
         graph.onTimeOriginChanged = [this](double newOrigin) {
             gridOriginMs = newOrigin;
-            timelineOriginRenderMs = newOrigin - currentLatencyMs;
             updateGraphGrid();
 
             if (graph.isStopped())
@@ -1569,8 +2095,7 @@ public:
             androidHitCallback = nullptr;
         }
        #endif
-        if (settings != nullptr)
-            settings->saveIfNeeded();
+        settings.saveIfNeeded();
         for (auto& open : midiInputs)
             open.input->stop();
         midiInputs.clear();
@@ -1614,7 +2139,7 @@ public:
         auto area = getLocalBounds().reduced(12);
 
         auto top = area.removeFromTop(48);
-        const int sliderWidth = juce::jlimit(90, 340, top.getWidth() - 634);
+        const int sliderWidth = juce::jlimit(90, 340, top.getWidth() - 710);
         bpmLabel.setBounds(top.removeFromLeft(34));
 
         auto sliderArea = top.removeFromLeft(sliderWidth);
@@ -1633,6 +2158,8 @@ public:
         top.removeFromLeft(6);
         axisButton.setBounds(top.removeFromLeft(52).reduced(0, 8));
         top.removeFromLeft(6);
+        patternButton.setBounds(top.removeFromLeft(70).reduced(0, 8));
+        top.removeFromLeft(6);
         versionLabel.setBounds(top.removeFromLeft(42));
         top.removeFromLeft(6);
         resetButton.setBounds(top.removeFromLeft(56).reduced(0, 8));
@@ -1648,6 +2175,7 @@ public:
 
         area.removeFromTop(4);
         graph.setBounds(area);
+        patternEditor.setBounds(getLocalBounds());
     }
 
     void prepareToPlay(int, double sampleRate) override {
@@ -1859,12 +2387,10 @@ private:
         }
 
         metro.outputLatencyMs.store(latencyMs, std::memory_order_relaxed);
-        currentLatencyMs = latencyMs;
 
         const double runStart = metro.runStartMs.load(std::memory_order_relaxed);
         if (runStart > 0.0 && runStart != lastRunStartSeen) {
             lastRunStartSeen = runStart;
-            timelineOriginRenderMs = runStart;
             gridOriginMs = runStart + latencyMs;
         }
 
@@ -1876,16 +2402,14 @@ private:
         const double zoomNow = graph.getVisibleMs();
         if (std::abs(zoomNow - lastSavedZoom) > 0.5) {
             lastSavedZoom = zoomNow;
-            if (settings != nullptr)
-                settings->setValue("zoom", zoomNow);
+            settings.setValue("zoom", zoomNow);
         }
 
         const auto lanesNow = graph.getLanes();
         if (lanesNow != lastSavedLanes) {
             lastSavedLanes = lanesNow;
 
-            if (settings != nullptr)
-                settings->setValue("lanes", juce::String(drumkick::serializeLanes(lanesNow)));
+            settings.setValue("lanes", juce::String(drumkick::serializeLanes(lanesNow)));
         }
 
        #if JUCE_ANDROID
@@ -1938,14 +2462,12 @@ private:
         lastSavedZoom = drumkick::defaultVisibleMs;
         lastSavedLanes.clear();
 
-        if (settings != nullptr) {
-            settings->setValue("bpm", 120.0);
-            settings->setValue("meter", drumkick::beatsPerBar);
-            settings->setValue("bars", true);
-            settings->setValue("zoom", drumkick::defaultVisibleMs);
-            settings->removeValue("lanes");
-            settings->saveIfNeeded();
-        }
+        settings.setValue("bpm", 120.0);
+        settings.setValue("meter", drumkick::beatsPerBar);
+        settings.setValue("bars", true);
+        settings.setValue("zoom", drumkick::defaultVisibleMs);
+        settings.removeValue("lanes");
+        settings.saveIfNeeded();
 
        #if JUCE_ANDROID
         clearAndroidSavedMidiDevice();
@@ -2051,12 +2573,10 @@ private:
         barsMode = loadedBars;
         axisButton.setButtonText(barsMode ? "Bars" : "Secs");
 
-        if (settings != nullptr) {
-            settings->setValue("bpm", bpmSlider.getValue());
-            settings->setValue("meter", metro.beatsPerBar.load(std::memory_order_relaxed));
-            settings->setValue("bars", barsMode);
-            settings->saveIfNeeded();
-        }
+        settings.setValue("bpm", bpmSlider.getValue());
+        settings.setValue("meter", metro.beatsPerBar.load(std::memory_order_relaxed));
+        settings.setValue("bars", barsMode);
+        settings.saveIfNeeded();
 
         updateGraphGrid();
         repaint(beatArea);
@@ -2067,13 +2587,44 @@ private:
     void updateGraphGrid() {
         const double bpm = juce::jlimit(20.0, 400.0, static_cast<double>(bpmSlider.getValue()));
         const double beatMs = 60000.0 / bpm;
-        graph.setGrid(gridOriginMs,
-                      beatMs,
-                      metro.beatsPerBar.load(std::memory_order_relaxed),
-                      barsMode);
+        const int beatCount = metro.beatsPerBar.load(std::memory_order_relaxed);
+        graph.setGrid(gridOriginMs, beatMs, beatCount, barsMode);
+        patternEditor.setGrid(beatMs, beatCount);
     }
 
-    std::unique_ptr<juce::PropertiesFile> settings;
+    void showPatternEditor(bool shouldShow) {
+        const bool mainVisible = ! shouldShow;
+        auto lanes = graph.getLanes();
+
+        if (lanes.empty()) {
+            lanes = drumkick::defaultPatternLanes();
+            graph.setLanes(lanes);
+        }
+
+        patternEditor.setLanes(lanes);
+        patternEditor.setBounds(getLocalBounds());
+        patternEditor.setVisible(shouldShow);
+        graph.setPatternOverlay(patternEditor.getHits());
+        versionLabel.setVisible(mainVisible);
+        bpmLabel.setVisible(mainVisible);
+        bpmSlider.setVisible(mainVisible);
+        metroButton.setVisible(mainVisible);
+        startButton.setVisible(mainVisible);
+        meterButton.setVisible(mainVisible);
+        axisButton.setVisible(mainVisible);
+        resetButton.setVisible(mainVisible);
+        saveButton.setVisible(mainVisible);
+        loadButton.setVisible(mainVisible);
+        patternButton.setVisible(mainVisible);
+        statusLabel.setVisible(mainVisible);
+        timingLabel.setVisible(mainVisible);
+        graph.setVisible(mainVisible);
+
+        if (shouldShow)
+            patternEditor.toFront(true);
+    }
+
+    juce::PropertiesFile settings { makeSettingsOptions() };
     HitGraph graph;
     juce::Label versionLabel;
     juce::Label bpmLabel;
@@ -2085,15 +2636,15 @@ private:
     juce::TextButton resetButton;
     juce::TextButton saveButton;
     juce::TextButton loadButton;
+    juce::TextButton patternButton;
+    PatternEditor patternEditor { settings };
     juce::Label statusLabel;
     juce::Label timingLabel;
     juce::Rectangle<int> beatArea;
     int midiRefreshCountdown = 30;
 
-    double timelineOriginRenderMs = 0.0;
     double gridOriginMs = 0.0;
     double lastRunStartSeen = 0.0;
-    double currentLatencyMs = 0.0;
     double lastSavedZoom = drumkick::defaultVisibleMs;
     std::vector<int> lastSavedLanes;
     bool barsMode = true;

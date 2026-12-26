@@ -95,7 +95,8 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info) 
                     if (patternClicks.maxStep >= 0 && firedStep >= 0
                         && drumkick::patternClicksAt(patternClicks, firedStep)) {
                         triggerClick = true;
-                        triggerFreq = firedStep == 0 ? 1760.0f : 1100.0f;
+                        // Pattern mode uses one uniform tone for every hit.
+                        triggerFreq = 1100.0f;
                     }
                     break;
             }

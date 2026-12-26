@@ -314,9 +314,9 @@ void HitGraph::paint(juce::Graphics& g) {
     }
 
     if (! stopped.load(std::memory_order_relaxed)) {
-        const float cursorX = graphX + graphW * 0.5f;
+        const float cursorX = static_cast<float>(juce::roundToInt(graphX + graphW * 0.5f));
         g.setColour(juce::Colours::white);
-        g.fillRect(cursorX - 1.0f, graphTop, 2.0f, axisY - graphTop);
+        g.fillRect(cursorX, graphTop, 1.0f, axisY - graphTop);
     }
 }
 

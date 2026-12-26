@@ -5,7 +5,7 @@
 #include <cmath>
 
 #ifndef JUCE_APPLICATION_VERSION_STRING
-#define JUCE_APPLICATION_VERSION_STRING "0.1.26"
+#define JUCE_APPLICATION_VERSION_STRING "0.1.28"
 #endif
 
 namespace {

@@ -119,6 +119,9 @@ public:
     }
 };
 
+// Modal overlay that re-parents and lays out the main component's existing
+// meter/axis/reset buttons, so changes apply to the live UI underneath.
+// The buttons stay owned by MainComponent; ~Component only detaches children.
 class OptionsDialog : public juce::Component {
 public:
     OptionsDialog(juce::TextButton& meter, juce::TextButton& axis, juce::TextButton& reset)
@@ -193,6 +196,8 @@ private:
 };
 
 inline float maxLaneHeightPx() {
+    // Cap lane height at roughly 8mm scaled by the display's physical DPI so
+    // lanes stay usable when there are only a few drums in the kit.
     if (auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()) {
         const double dpi = display->dpi > 0.0 ? display->dpi : 96.0;
         const double scale = display->scale > 0.0 ? display->scale : 1.0;
@@ -202,6 +207,8 @@ inline float maxLaneHeightPx() {
     return 48.0f;
 }
 
+// Graph area inside a component: reserves a left gutter for drum-name labels
+// and a bottom strip for the time axis / marker labels.
 inline juce::Rectangle<float> graphGeometryFor(const juce::Rectangle<int>& graphBounds) {
     constexpr float labelWidth = 118.0f;
     constexpr float topPad = 12.0f;
@@ -224,6 +231,7 @@ inline float graphAxisYFor(float graphTop, float graphH, float rowH, int laneCou
     if (laneCount <= 0)
         return graphTop + graphH;
 
+    // Axis sits 16px below the last lane, clamped to the graph bounds.
     const float lanesBottom = graphTop + rowH * static_cast<float>(laneCount);
     return juce::jmin(lanesBottom + 16.0f, graphTop + graphH);
 }

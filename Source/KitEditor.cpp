@@ -70,6 +70,8 @@ bool KitEditor::handleMidiNote(int note) {
     if (note < 0 || note >= 128)
         return true;
 
+    // Duplicates are rejected but learning stays armed so the user can simply
+    // hit another pad; commit() is what clears learn state on success.
     if (drumkick::kitHasNote(kit, note, learnIndex)) {
         setStatus("Note " + juce::String(note) + " is already assigned to another drum. Hit another pad.");
         return true;
@@ -117,6 +119,8 @@ void KitEditor::updateListSize() {
 
     const int contentHeight = 8 + static_cast<int>(kit.size()) * rowHeight;
     const int height = juce::jmax(viewport.getHeight(), contentHeight);
+    // Narrow the list by the scrollbar width when it is actually needed, so the
+    // viewport doesn't show a horizontal scrollbar.
     const int scrollWidth = contentHeight > viewport.getHeight() ? viewport.getScrollBarThickness() : 0;
     list.setSize(juce::jmax(100, viewport.getWidth() - scrollWidth), height);
 }
@@ -182,6 +186,8 @@ void KitEditor::deleteDrum(int row) {
 
 void KitEditor::showAddMenu() {
     juce::PopupMenu menu;
+    // menu ids are 1-based; catalogIndexById[menuId] maps back to a catalog
+    // index (-1 for headings/disabled entries). Index 0 is an unused sentinel.
     std::vector<int> catalogIndexById(1, -1);
     juce::String currentCategory;
     bool anyItem = false;
@@ -325,6 +331,8 @@ bool KitEditor::loadKitFile(const juce::String& json) {
 
     std::vector<drumkick::KitDrum> loaded;
 
+    // Tolerant import: keep whatever valid drums we can, resolve catalog ids by
+    // id then display name, and let sanitizeKit() migrate legacy ids afterwards.
     for (const auto& item : *drumsArray) {
         auto* obj = item.getDynamicObject();
 
@@ -361,7 +369,20 @@ bool KitEditor::loadKitFile(const juce::String& json) {
         if (drumkick::kitHasId(loaded, drumId) || drumkick::kitHasNote(loaded, note))
             continue;
 
-        const bool enabled = enabledValue.isVoid() ? true : static_cast<bool>(enabledValue);
+        bool enabled = true;
+
+        if (! enabledValue.isVoid()) {
+            // Accept native JSON bool/number as well as string forms ("0"/"false").
+            if (enabledValue.isBool())
+                enabled = static_cast<bool>(enabledValue);
+            else if (enabledValue.isInt() || enabledValue.isInt64() || enabledValue.isDouble())
+                enabled = static_cast<double>(enabledValue) != 0.0;
+            else {
+                const auto text = enabledValue.toString().trim().toLowerCase();
+                enabled = text != "0" && text != "false" && text != "no";
+            }
+        }
+
         loaded.push_back({ drumId, note, enabled });
     }
 
@@ -375,6 +396,8 @@ void KitEditor::chooseSaveFile() {
     fileChooser = std::make_unique<juce::FileChooser>("Save drum kit", dir.getChildFile(name),
                                                       "*.drumkit", useNativeFileChooser(),
                                                       false, this);
+    // The chooser callback can fire after this component is gone; SafePointer
+    // guards against that.
     juce::Component::SafePointer<KitEditor> safeThis(this);
     fileChooser->launchAsync(juce::FileBrowserComponent::saveMode
                                  | juce::FileBrowserComponent::canSelectFiles

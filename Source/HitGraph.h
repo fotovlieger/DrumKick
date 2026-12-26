@@ -50,7 +50,8 @@ public:
 
         const juce::SpinLock::ScopedLockType lock(hitLock);
 
-        // Trim in batches so long takes stay bounded without erasing on every hit.
+        // Trim in batches of 4000 so long takes stay bounded without shifting
+        // the whole vector on every hit.
         if (hits.size() >= 20000)
             hits.erase(hits.begin(), hits.begin() + 4000);
 
@@ -62,6 +63,8 @@ public:
 
         if (shouldStop) {
             if (! stopped.load(std::memory_order_relaxed)) {
+                // Anchor the frozen view on the last event rather than "now" so
+                // the take doesn't get empty trailing space after stopping.
                 const double nowMs = juce::Time::getMillisecondCounterHiRes();
                 double lastNoteMs = -1.0;
                 {
@@ -171,6 +174,8 @@ public:
     bool handleMouseDownCustom(const juce::MouseEvent& e) override {
         const int id = e.source.getIndex();
 
+        // Touching the lane-label column starts a reorder drag instead of a
+        // pan/tap. Reordering happens live while dragging.
         if (touches.size() == 1) {
             const int row = laneIndexAtY(e.position.y);
 
@@ -182,8 +187,16 @@ public:
             }
         }
         else if (touches.size() == 2) {
-            laneDragPointer = -1;
-            laneDragIndex = -1;
+            // A second finger cancels the drag; commit any lanes already moved.
+            if (laneDragPointer != -1) {
+                laneDragPointer = -1;
+                laneDragIndex = -1;
+
+                if (onLanesReordered)
+                    onLanesReordered();
+
+                repaint();
+            }
         }
 
         return false;
@@ -253,6 +266,7 @@ private:
         liveEndMs = frameMs;
         viewEndMs = drumkick::centeredViewEndMs(liveEndMs, visibleMs);
 
+        // Prune on a timer rather than per hit; the graph only renders bufferMs.
         if (frameMs - lastPruneMs >= 500.0) {
             lastPruneMs = frameMs;
             pruneOldHits(frameMs - drumkick::bufferMs);
@@ -308,6 +322,8 @@ private:
 
     void moveLane(int from, int to) {
         const juce::SpinLock::ScopedLockType lock(hitLock);
+        // Drag indices address only the visible (enabled) lanes, while the kit
+        // also stores disabled drums in place; map enabled positions -> kit indices.
         std::vector<int> enabledIndices;
 
         for (int i = 0; i < static_cast<int>(kit.size()); ++i)

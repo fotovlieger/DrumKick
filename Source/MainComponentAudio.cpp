@@ -20,10 +20,15 @@ void MainComponent::releaseResources() {}
 void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info) {
     info.clearActiveBufferRegion();
 
-    if (! metro.running.load(std::memory_order_relaxed))
+    const bool running = metro.running.load(std::memory_order_relaxed);
+
+    // Keep rendering while a click tail is still sounding after a stop, so the
+    // oscillator envelope finishes instead of cutting abruptly (audible pop).
+    if (! running && clickSamplesLeft <= 0)
         return;
 
-    if (restartFlag.exchange(false, std::memory_order_relaxed)) {
+    // One-shot reset at the start of each run.
+    if (running && restartFlag.exchange(false, std::memory_order_relaxed)) {
         scheduler.reset();
         stepScheduler.reset();
         resetClick();
@@ -44,52 +49,56 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info) 
 
     const int patternLoop = drumkick::patternLoopSteps(patternClicks.maxStep,
                                                        scheduler.beatsPerBar * 4);
+    // blockStartMs is stamped once per callback; per-sample beat times are
+    // derived from it. Device output latency is added later on the UI side.
     const double blockStartMs = juce::Time::getMillisecondCounterHiRes();
     const double msPerSample = 1000.0 / scheduler.sampleRate;
     const float gain = 0.35f;
     const float twoPi = juce::MathConstants<float>::twoPi;
 
     for (int i = 0; i < info.numSamples; ++i) {
-        const int firedBeat = scheduler.advance();
-        const int firedStep = stepScheduler.advance(scheduler.bpm, patternLoop);
-
-        if (firedBeat >= 0) {
-            const double beatTimeMs = blockStartMs + static_cast<double>(i) * msPerSample;
-            metro.beat.store(firedBeat, std::memory_order_relaxed);
-            metro.beatPeriodMs.store(60000.0 / drumkick::clampBpm(scheduler.bpm),
-                                     std::memory_order_relaxed);
-            metro.lastBeatMs.store(beatTimeMs, std::memory_order_relaxed);
-
-            // Beat 0 anchors the graph's time origin for the take.
-            if (firedBeat == 0 && metro.runStartMs.load(std::memory_order_relaxed) <= 0.0)
-                metro.runStartMs.store(beatTimeMs, std::memory_order_relaxed);
-        }
-
         bool triggerClick = false;
         float triggerFreq = 1100.0f;
 
-        switch (mode) {
-            case drumkick::MetronomeMode::Off:
-                break;
-            case drumkick::MetronomeMode::On:
-                if (firedBeat >= 0) {
-                    triggerClick = true;
-                    triggerFreq = firedBeat == 0 ? 1760.0f : 1100.0f;
-                }
-                break;
-            case drumkick::MetronomeMode::Bar:
-                if (firedBeat == 0) {
-                    triggerClick = true;
-                    triggerFreq = 1760.0f;
-                }
-                break;
-            case drumkick::MetronomeMode::Pattern:
-                if (patternClicks.maxStep >= 0 && firedStep >= 0
-                    && drumkick::patternClicksAt(patternClicks, firedStep)) {
-                    triggerClick = true;
-                    triggerFreq = firedStep == 0 ? 1760.0f : 1100.0f;
-                }
-                break;
+        if (running) {
+            const int firedBeat = scheduler.advance();
+            const int firedStep = stepScheduler.advance(scheduler.bpm, patternLoop);
+
+            if (firedBeat >= 0) {
+                const double beatTimeMs = blockStartMs + static_cast<double>(i) * msPerSample;
+                metro.beat.store(firedBeat, std::memory_order_relaxed);
+                metro.beatPeriodMs.store(60000.0 / drumkick::clampBpm(scheduler.bpm),
+                                         std::memory_order_relaxed);
+                metro.lastBeatMs.store(beatTimeMs, std::memory_order_relaxed);
+
+                // Beat 0 anchors the graph's time origin for the take.
+                if (firedBeat == 0 && metro.runStartMs.load(std::memory_order_relaxed) <= 0.0)
+                    metro.runStartMs.store(beatTimeMs, std::memory_order_relaxed);
+            }
+
+            switch (mode) {
+                case drumkick::MetronomeMode::Off:
+                    break;
+                case drumkick::MetronomeMode::On:
+                    if (firedBeat >= 0) {
+                        triggerClick = true;
+                        triggerFreq = firedBeat == 0 ? 1760.0f : 1100.0f;
+                    }
+                    break;
+                case drumkick::MetronomeMode::Bar:
+                    if (firedBeat == 0) {
+                        triggerClick = true;
+                        triggerFreq = 1760.0f;
+                    }
+                    break;
+                case drumkick::MetronomeMode::Pattern:
+                    if (patternClicks.maxStep >= 0 && firedStep >= 0
+                        && drumkick::patternClicksAt(patternClicks, firedStep)) {
+                        triggerClick = true;
+                        triggerFreq = firedStep == 0 ? 1760.0f : 1100.0f;
+                    }
+                    break;
+            }
         }
 
         if (triggerClick) {
@@ -193,6 +202,8 @@ void MainComponent::handleStoppedChanged(bool stoppedNow) {
 void MainComponent::timerCallback() {
     drainPendingMidiHits();
 
+    // Output latency is measured on the message thread; storing it atomically
+    // lets the audio thread keep running while the UI compensates timestamps.
     double latencyMs = 0.0;
 
     if (auto* device = deviceManager.getCurrentAudioDevice()) {
@@ -216,10 +227,16 @@ void MainComponent::timerCallback() {
     repaint(beatArea);
     updateStartButton();
 
+    // Persist zoom only after it has been stable for ~0.5s, so pinch/drag
+    // gestures don't trigger a settings write every frame.
     const double zoomNow = graph.getVisibleMs();
     if (std::abs(zoomNow - lastSavedZoom) > 0.5) {
         lastSavedZoom = zoomNow;
         settings.setValue("zoom", zoomNow);
+        zoomSaveCountdown = 30;
+    }
+    else if (zoomSaveCountdown > 0 && --zoomSaveCountdown == 0) {
+        settings.saveIfNeeded();
     }
 
    #if JUCE_ANDROID

@@ -17,6 +17,7 @@ namespace {
 extern "C"
 {
     JNIEXPORT void JNICALL Java_com_drumkick_app_AndroidMidi_nativeNoteOn (JNIEnv*, jclass, jint note, jint velocity) {
+        // Velocity is not used yet; hits are characterised only by timing.
         juce::ignoreUnused(velocity);
 
         // The MIDI service's onSend timestamp is offset from the monotonic clock on this
@@ -61,12 +62,24 @@ juce::String getAndroidMidiStatus() {
 
 void clearAndroidSavedMidiDevice() {
    #if JUCE_ANDROID
+    // Lookups use JNI reflection where a missing class/method leaves a pending
+    // exception; clear it so later JNI calls on this thread don't fail.
     if (auto* env = juce::getEnv()) {
         if (auto* cls = env->FindClass("com/drumkick/app/AndroidMidi")) {
-            if (auto* method = env->GetStaticMethodID(cls, "clearSavedDevice", "()V"))
+            if (auto* method = env->GetStaticMethodID(cls, "clearSavedDevice", "()V")) {
                 env->CallStaticVoidMethod(cls, method);
 
+                if (env->ExceptionCheck())
+                    env->ExceptionClear();
+            }
+            else {
+                env->ExceptionClear();
+            }
+
             env->DeleteLocalRef(cls);
+        }
+        else {
+            env->ExceptionClear();
         }
     }
    #endif

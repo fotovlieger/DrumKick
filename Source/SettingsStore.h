@@ -3,6 +3,10 @@
 
 #include <juce_audio_utils/juce_audio_utils.h>
 
+// Minimal JSON key/value store persisted to <appdata>/DrumKick/settings.js.
+// Writes are lazy: setValue marks dirty, saveIfNeeded() flushes (called on
+// close, reset and after user gestures). Missing keys read back as void so each
+// getter can apply its own fallback.
 class SettingsStore {
 public:
     SettingsStore() {
@@ -62,6 +66,7 @@ public:
         if (value.isDouble() || value.isInt() || value.isInt64())
             return static_cast<double>(value) != 0.0;
 
+        // Permissive text fallback for hand-edited or legacy string values.
         const auto text = value.toString().trim().toLowerCase();
         return text == "1" || text == "true" || text == "yes";
     }
@@ -102,6 +107,7 @@ private:
         if (! file.existsAsFile())
             return;
 
+        // If the file is corrupt/not an object, keep the empty default store.
         const auto parsed = juce::JSON::parse(file.loadFileAsString());
 
         if (auto* object = parsed.getDynamicObject())

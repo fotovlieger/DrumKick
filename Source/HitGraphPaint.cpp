@@ -20,6 +20,7 @@ void HitGraph::paint(juce::Graphics& g) {
     };
 
     // Snapshot visible hits under the lock; draw from the copy after unlocking.
+    // Scratch vectors are members to avoid per-frame allocations while running.
     visibleScratch.clear();
     lanesScratch.clear();
     {
@@ -73,6 +74,7 @@ void HitGraph::paint(juce::Graphics& g) {
                    juce::Justification::centred);
     }
 
+    // Map MIDI note -> visible lane; -1 means the note is disabled/not in the kit.
     std::array<int, 128> rowForNote;
     rowForNote.fill(-1);
 
@@ -219,6 +221,9 @@ void HitGraph::paint(juce::Graphics& g) {
         lastHitXScratch.assign(lanesScratch.size(), 0.0f);
 
         if (! patternOverlayHits.empty() && beatMs > 0.0 && gridBeatsPerBar > 0) {
+            // The pattern repeats every loopSteps; tile it across the visible
+            // window as X marks. The 4000-repetition cap keeps zoomed-far-out
+            // views (tiny loopMs) from turning into a huge nested loop.
             const int stepsPerBar = gridBeatsPerBar * 4;
             long long maxStep = 0;
 
@@ -392,6 +397,8 @@ void HitGraph::handleGraphTap(const juce::Point<float>& pos) {
         }
     }
 
+    // Priority: label tap -> marker line tap -> nearest hit within 18px -> free
+    // time snapped to the nearest 1/16 (only if within ~8px of the snap point).
     const double clickTimeMs = xToTimeMs(pos.x);
     const double snapOffsetMs = 8.0 / graphW * visibleMs;
     const double snappedTimeMs = drumkick::snapToSixteenthMs(clickTimeMs, gridOriginMs, beatMs,

@@ -174,6 +174,8 @@ public:
     }
 
     void mouseDown(const juce::MouseEvent& e) override {
+        // Touches are keyed by pointer index so multi-touch (pinch) can be
+        // tracked independently of the mouse emulation source.
         const int id = e.source.getIndex();
         touches[id] = e.position;
 
@@ -224,8 +226,10 @@ public:
         const float dx = e.position.x - dragLastX;
 
         if (! didPan) {
+            // Horizontal movement below 6px stays a tap, so small finger jitter
+            // still places markers instead of panning.
             if (std::abs(e.position.x - dragStartX) < 6.0f)
-                return; // Keep small drags as taps for marker placement.
+                return;
 
             didPan = true;
             onPanStarted();
@@ -286,6 +290,8 @@ protected:
     }
 
     void panByPixels(float dx) {
+        // Dragging right moves content left, revealing earlier times, hence the
+        // subtraction from viewEndMs.
         const auto geometry = getGeometry();
         const double deltaMs = static_cast<double>(dx) / geometry.getWidth() * visibleMs;
         viewEndMs = constrainViewEnd(viewEndMs - deltaMs, visibleMs);
@@ -343,7 +349,9 @@ private:
         double newEnd = getLiveViewEndMs();
 
         if (isViewFixed()) {
-            // Keep the time under the initial pinch midpoint anchored on screen.
+            // Frozen view: keep the time under the initial pinch midpoint at
+            // the same screen x while the window scales. A running view instead
+            // stays centered on the live cursor (getLiveViewEndMs()).
             newEnd = drumkick::zoomViewEndMs(pinchStartViewEndMs,
                                              pinchStartVisibleMs,
                                              newVisible,

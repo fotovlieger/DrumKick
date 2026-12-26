@@ -4,14 +4,14 @@
 #include "MainComponent.h"
 
 #ifndef JUCE_APPLICATION_VERSION_STRING
- #define JUCE_APPLICATION_VERSION_STRING "0.1.25"
+#define JUCE_APPLICATION_VERSION_STRING "0.1.26"
 #endif
 
 class DrumKickApplication : public juce::JUCEApplication {
 public:
     const juce::String getApplicationName() override { return "DrumKick"; }
     const juce::String getApplicationVersion() override { return JUCE_APPLICATION_VERSION_STRING; }
-    bool moreThanOneInstanceAllowed() override { return true; }
+    bool moreThanOneInstanceAllowed() override { return false; }
 
     void initialise(const juce::String&) override {
         mainWindow = std::make_unique<MainWindow>(getApplicationName());
@@ -22,9 +22,18 @@ public:
     }
 
     bool backButtonPressed() override {
+        // Priority: dismiss modal dialogs, then full-screen editors, then let
+        // Android handle the back press (finish the activity).
         if (auto* modal = juce::Component::getCurrentlyModalComponent()) {
             modal->exitModalState(0);
             return true;
+        }
+
+        if (auto* window = mainWindow.get()) {
+            if (auto* main = window->getMainContent()) {
+                if (main->closeOpenEditors())
+                    return true;
+            }
         }
 
         return false;
@@ -38,14 +47,18 @@ public:
     public:
         explicit MainWindow(const juce::String& name)
             : DocumentWindow(name, juce::Colour(0xff1b1e24), DocumentWindow::allButtons) {
-           #if JUCE_ANDROID
+            #if JUCE_ANDROID
             setFullScreen(true);
-           #else
+            #else
             setUsingNativeTitleBar(true);
-           #endif
-            setContentOwned(new MainComponent(), true);
+            #endif
+            // The window owns mainContent via setContentOwned(); the raw pointer
+            // is only used to reach MainComponent from backButtonPressed().
+            mainContent = new MainComponent();
+            setContentOwned(mainContent, true);
             setResizable(true, true);
-            setResizeLimits(720, 420, 2600, 1600);
+            // Min width keeps the fixed-width top toolbar fitting at all sizes.
+            setResizeLimits(800, 420, 2600, 1600);
             centreWithSize(getWidth(), getHeight());
             setVisible(true);
         }
@@ -53,6 +66,10 @@ public:
         void closeButtonPressed() override {
             juce::JUCEApplication::getInstance()->systemRequestedQuit();
         }
+
+        MainComponent* getMainContent() const { return mainContent; }
+    private:
+        MainComponent* mainContent = nullptr;
     };
 
 private:

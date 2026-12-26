@@ -16,6 +16,9 @@
 #include "UiComponents.h"
 
 struct MetroState {
+    // Shared between the message thread (UI/metrics) and the audio thread.
+    // Pattern clicks are mirrored from PatternEditor as a bitset so the audio
+    // callback never has to touch UI-owned vectors.
     MetroState() {
         for (auto& word : patternClickWords)
             word.store(0, std::memory_order_relaxed);
@@ -50,6 +53,7 @@ public:
     void getNextAudioBlock(const juce::AudioSourceChannelInfo& info) override;
 
     void handleIncomingMidiMessage(juce::MidiInput*, const juce::MidiMessage& message) override;
+    bool closeOpenEditors();
 
 private:
     struct OpenMidiInput {
@@ -103,6 +107,7 @@ private:
     juce::Label timingLabel;
     juce::Rectangle<int> beatArea;
     int midiRefreshCountdown = 30;
+    int zoomSaveCountdown = 0;
 
     double gridOriginMs = 0.0;
     double lastRunStartSeen = 0.0;
@@ -118,6 +123,7 @@ private:
     juce::SpinLock timingLock;
     drumkick::TimingStats timing;
 
+    // Click oscillator state lives only on the audio thread (reset in prepareToPlay).
     float clickPhase = 0.0f;
     float clickFreq = 1100.0f;
     int clickSamplesLeft = 0;

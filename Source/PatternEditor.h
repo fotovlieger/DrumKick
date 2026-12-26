@@ -46,6 +46,8 @@ public:
     std::function<void()> onHitsChanged;
 
     void setKit(const std::vector<drumkick::KitDrum>& newKit) {
+        // Hits are intentionally kept when their drum disappears from the kit;
+        // they are just not rendered/clicked until a matching note is enabled.
         kit = newKit;
         repaint();
     }
@@ -61,6 +63,7 @@ public:
         gridBeatsPerBar = newBeatsPerBar;
 
         if (! viewInitialised) {
+            // First layout: one bar wide, with time 0 at the left edge.
             viewInitialised = true;
             visibleMs = clampVisibleForComponent(gridBeatMs * gridBeatsPerBar);
             viewEndMs = visibleMs;
@@ -172,6 +175,7 @@ public:
 private:
     void handleGraphTap(const juce::Point<float>& pos) override {
         const auto geometry = getGeometry();
+        // 16px of slack left of the graph makes step 0 easy to hit.
         constexpr float startTolerance = 16.0f;
 
         if (pos.x < geometry.getX() - startTolerance || pos.x > geometry.getRight())
@@ -182,6 +186,7 @@ private:
         if (row < 0)
             return;
 
+        // x -> time -> 1/16 step; steps beyond the first bar create multi-bar patterns.
         const int step = drumkick::patternStepAtTimeMs(xToTimeMs(pos.x), 0.0, gridBeatMs);
         toggleHit(kit[static_cast<size_t>(row)].note, step);
         repaint();
@@ -232,6 +237,11 @@ private:
     }
 
     void toggleHit(int note, int step) {
+        // Steps must fit PatternClicks' bitset capacity to be clickable.
+        if (note < 0 || note >= 128 || step < 0
+            || step >= drumkick::patternClickStepCapacity)
+            return;
+
         const auto it = std::find_if(hits.begin(), hits.end(),
                                      [note, step](const drumkick::PatternHit& hit) {
                                          return hit.note == note && hit.step == step;
@@ -249,6 +259,7 @@ private:
     }
 
     void fitViewToPattern() {
+        // Resize the timeline to the full loop (rounded up to whole bars).
         int maxStep = -1;
 
         for (const auto& hit : hits)
@@ -301,7 +312,10 @@ private:
                 const int note = static_cast<int>(obj->getProperty("note"));
                 const int step = static_cast<int>(obj->getProperty("step"));
 
-                if (note < 0 || note >= 128 || step < 0)
+                // Malformed/out-of-range entries are skipped rather than failing
+                // the whole file; duplicate note/step cells are collapsed.
+                if (note < 0 || note >= 128 || step < 0
+                    || step >= drumkick::patternClickStepCapacity)
                     continue;
 
                 const bool duplicate = std::any_of(

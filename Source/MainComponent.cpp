@@ -5,7 +5,7 @@
 #include <cmath>
 
 #ifndef JUCE_APPLICATION_VERSION_STRING
- #define JUCE_APPLICATION_VERSION_STRING "0.1.25"
+#define JUCE_APPLICATION_VERSION_STRING "0.1.26"
 #endif
 
 namespace {
@@ -187,6 +187,9 @@ MainComponent::MainComponent() {
     refreshMidiInputs();
    #endif
 
+    // Push the initial grid before the first timer tick so the first paint
+    // doesn't show bar numbers relative to a zero origin.
+    updateGraphGrid();
     setSize(1100, 620);
     setAudioChannels(0, 2);
     startTimerHz(60);
@@ -241,7 +244,9 @@ void MainComponent::resized() {
     // Reserve the hamburger first so it always stays at the far right.
     hamburgerButton.setBounds(top.removeFromRight(44).reduced(0, 8));
     top.removeFromRight(6);
-    const int sliderWidth = juce::jlimit(90, 340, top.getWidth() - 596);
+    // 616px covers bpmLabel (34) plus all fixed-width controls after the slider
+    // (582). Keeping it exact prevents the row from overflowing near min width.
+    const int sliderWidth = juce::jlimit(90, 340, top.getWidth() - 616);
     bpmLabel.setBounds(top.removeFromLeft(34));
 
     auto sliderArea = top.removeFromLeft(sliderWidth);
@@ -381,6 +386,8 @@ void MainComponent::loadSessionFile(const juce::File& file) {
     int loadedMeter = 4;
     bool loadedBars = true;
 
+    // Sessions are loaded in the stopped state; HitGraph re-anchors the take's
+    // end to the current view edge using the stored relative times.
     if (! graph.isStopped())
         graph.setStopped(true);
 
@@ -434,16 +441,31 @@ void MainComponent::setMainControlsVisible(bool visible) {
 }
 
 void MainComponent::updatePatternSteps() {
-    const auto clicks = drumkick::buildPatternClicks(patternEditor.getHits());
+    // Pattern hits are kept when a drum is disabled/removed so they reappear if
+    // it is re-enabled, but only hits for currently enabled kit notes should
+    // drive the metronome clicks and graph overlay.
+    const auto enabled = drumkick::enabledKit(kit);
+    auto activeHits = patternEditor.getHits();
+    activeHits.erase(std::remove_if(activeHits.begin(), activeHits.end(),
+                                    [&enabled](const drumkick::PatternHit& hit) {
+                                        return std::none_of(enabled.begin(), enabled.end(),
+                                                            [&hit](const drumkick::KitDrum& drum) {
+                                                                return drum.note == hit.note;
+                                                            });
+                                    }),
+                     activeHits.end());
+    const auto clicks = drumkick::buildPatternClicks(activeHits);
 
     for (size_t i = 0; i < clicks.words.size(); ++i)
         metro.patternClickWords[i].store(clicks.words[i], std::memory_order_relaxed);
 
     metro.patternMaxStep.store(clicks.maxStep, std::memory_order_relaxed);
-    graph.setPatternOverlay(patternEditor.getHits());
+    graph.setPatternOverlay(activeHits);
 }
 
 void MainComponent::showPatternEditor(bool shouldShow) {
+    // Pattern and Kit editors are full-window non-modal overlays; only one is
+    // shown at a time, and the main controls behind them are hidden.
     if (shouldShow && optionsDialog.isVisible())
         optionsDialog.close();
 
@@ -473,4 +495,13 @@ void MainComponent::showKitEditor(bool shouldShow) {
         kitEditor.toFront(true);
     else
         kitEditor.cancelLearning();
+}
+
+bool MainComponent::closeOpenEditors() {
+    if (! patternEditor.isVisible() && ! kitEditor.isVisible())
+        return false;
+
+    showPatternEditor(false);
+    showKitEditor(false);
+    return true;
 }

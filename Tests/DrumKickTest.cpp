@@ -97,38 +97,6 @@ int main() {
     assert(std::abs(nearestBeatOffsetMs(4990.0, 5000.0, 500.0) + 10.0) < 1e-9);
     assert(std::abs(nearestBeatOffsetMs(5490.0, 5000.0, 500.0) + 10.0) < 1e-9);
 
-    // Timing mismatch classification boundaries and colors.
-    {
-        assert(TimingMismatch(0.0).classification() == TimingMismatchClass::Excellent);
-        assert(TimingMismatch(-9.9).classification() == TimingMismatchClass::Excellent);
-        assert(std::abs(TimingMismatch(-9.9).mismatchMs() + 9.9) < 1e-9);
-        assert(TimingMismatch(-9.9).color() == 0xff4caf50u);
-        assert(TimingMismatch(-9.9).description() == "Excellent");
-
-        assert(TimingMismatch(10.0).classification() == TimingMismatchClass::Good);
-        assert(TimingMismatch(24.9).classification() == TimingMismatchClass::Good);
-        assert(TimingMismatch(24.9).color() == 0xffffe04du);
-        assert(TimingMismatch(24.9).description() == "Good");
-
-        assert(TimingMismatch(25.0).classification() == TimingMismatchClass::Ok);
-        assert(TimingMismatch(39.9).classification() == TimingMismatchClass::Ok);
-        assert(TimingMismatch(39.9).color() == 0xffff9e2eu);
-        assert(TimingMismatch(39.9).description() == "Ok");
-
-        assert(TimingMismatch(40.0).classification() == TimingMismatchClass::Sloppy);
-        assert(TimingMismatch(99.9).classification() == TimingMismatchClass::Sloppy);
-        assert(TimingMismatch(99.9).color() == 0xffff4d4du);
-        assert(TimingMismatch(99.9).description() == "Sloppy");
-
-        assert(TimingMismatch(100.0).classification() == TimingMismatchClass::Missed);
-        assert(TimingMismatch(-250.0).classification() == TimingMismatchClass::Missed);
-        assert(std::abs(TimingMismatch(-250.0).mismatchMs() + 250.0) < 1e-9);
-        assert(std::abs(TimingMismatch(37.5).mismatchMs() - 37.5) < 1e-9);
-        assert(TimingMismatch(100.0).color() == 0xff4db8ffu);
-        assert(TimingMismatch(100.0).description() == "Missed");
-        assert(std::abs(TimingMismatch(-250.0).magnitudeMs() - 250.0) < 1e-9);
-    }
-
     // Welford timing stats: offsets 10, -10, 10 -> mean 10/3, sample SD 11.547..
     {
         TimingStats stats;
@@ -160,23 +128,8 @@ int main() {
                 assert(fired == -1);
         }
     }
-    // Lane list persistence serialisation / ordering.
-    {
-        const std::vector<int> lanes { 51, 42, 38, 36 };
-        assert(serializeLanes(lanes) == "51,42,38,36");
-        assert(parseLanes("51,42,38,36") == lanes);
-        assert(parseLanes("36, 38,42,51") == std::vector<int>({ 36, 38, 42, 51 }));
-        assert(parseLanes("").empty());
-        assert(parseLanes("38,junk,999,-5,38,36") == std::vector<int>({ 38, 36 }));
-    }
-
-    // Pattern grid snapping to 1/16 lines, clamped to the bar.
+    // Pattern step <-> time mapping.
     assert(patternStepsPerBar == 16);
-    assert(patternStepAtX(-100.0f, 100.0f, 160.0f) == 0);
-    assert(patternStepAtX(104.0f, 100.0f, 160.0f) == 0);
-    assert(patternStepAtX(106.0f, 100.0f, 160.0f) == 1);
-    assert(patternStepAtX(260.0f, 100.0f, 160.0f) == 15);
-    assert(! defaultPatternLanes().empty());
     assert(std::abs(patternStepToTimeMs(4, 0.0, 500.0) - 500.0) < 1e-9);
     assert(patternStepAtTimeMs(500.0, 0.0, 500.0) == 4);
     assert(patternStepAtTimeMs(0.0, 0.0, 500.0) == 0);
@@ -301,13 +254,6 @@ int main() {
         assert(visible.size() == kit.size() - 2);
         assert(visible.front().id == "hihat.open.bow");
 
-        const auto migrated = kitFromLanes({ 36, 60, 38, 36 });
-        assert(migrated.size() == 3);
-        assert(migrated[0].id == "kick" && migrated[0].note == 36);
-        assert(migrated[1].id == "legacy.60" && migrated[1].note == 60);
-        assert(kitDrumName(migrated[1]) == "Note 60");
-        assert(migrated[2].id == "snare.head" && migrated[2].note == 38);
-
         const auto sanitized = sanitizeKit({
             { "kick", 36 }, { "kick", 38 }, { "snare.head", 36 }, { "snare.head", 38 }
         });
@@ -326,13 +272,6 @@ int main() {
         const auto movedFloorTom = sanitizeKit({ { "tom.floor", 41, false } });
         assert(movedFloorTom.size() == 1 && movedFloorTom[0].note == 41);
         assert(! movedFloorTom[0].enabled);
-
-        const auto tomLanes = kitFromLanes({ 48, 47, 50, 45, 58, 43, 41 });
-        assert(tomLanes.size() == 4);
-        assert(tomLanes[0].id == "tom.high" && tomLanes[0].note == 48);
-        assert(tomLanes[1].id == "tom.mid" && tomLanes[1].note == 47);
-        assert(tomLanes[2].id == "tom.low" && tomLanes[2].note == 45);
-        assert(tomLanes[3].id == "tom.floor" && tomLanes[3].note == 58);
     }
 
     // Kit reordering preserves drum identities and notes.
@@ -390,6 +329,7 @@ int main() {
         assert(patternLoopSteps(15, 16) == 16);
         assert(patternLoopSteps(31, 12) == 36);
         assert(patternLoopSteps(-1, 16) == patternStepsPerBar);
+        assert(patternLoopSteps(-1, 12) == 12);
         assert(buildPatternClicks({}).maxStep == -1);
     }
 

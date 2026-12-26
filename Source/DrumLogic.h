@@ -84,8 +84,13 @@ namespace drumkick {
     }
 
     inline int patternLoopSteps(int maxStep, int stepsPerBar) {
-        if (maxStep < 0 || stepsPerBar <= 0)
+        // Pattern length rounded up to whole bars, so the click cycle and visual
+        // overlay wrap cleanly. An empty pattern still loops one bar.
+        if (stepsPerBar <= 0)
             return patternStepsPerBar;
+
+        if (maxStep < 0)
+            return stepsPerBar;
 
         return ((maxStep / stepsPerBar) + 1) * stepsPerBar;
     }
@@ -105,6 +110,8 @@ namespace drumkick {
 
             const std::lock_guard<std::mutex> lock(mutex);
 
+            // Ring buffer: when full, advance head to drop the oldest hit, then
+            // write the new one at the computed tail slot (which is that freed slot).
             if (count == midiHitQueueCapacity) {
                 head = (head + 1) % midiHitQueueCapacity;
                 --count;
@@ -135,19 +142,6 @@ namespace drumkick {
         int count = 0;
     };
 
-    inline std::vector<int> defaultPatternLanes() {
-        return { 36, 38, 42, 46, 49 };
-    }
-
-    inline int patternStepAtX(float x, float graphX, float graphW) {
-        if (graphW <= 0.0f)
-            return 0;
-
-        const double position = (static_cast<double>(x) - static_cast<double>(graphX))
-                                / static_cast<double>(graphW) * patternStepsPerBar;
-        return std::clamp(static_cast<int>(std::lround(position)), 0, patternStepsPerBar - 1);
-    }
-
     inline double patternStepToTimeMs(int step, double originMs, double beatMs) {
         return originMs + static_cast<double>(step) * beatMs * 0.25;
     }
@@ -169,6 +163,7 @@ namespace drumkick {
     }
 
     // Maps a hit at hitMs onto a rolling graph whose right edge is nowMs.
+    // Left of the window means older; the newest event lands at the right edge.
     inline float timeToX(double hitMs, double nowMs, double windowMs, float graphX, float graphW) {
         const double age = nowMs - hitMs;
         return graphX + graphW - static_cast<float>(age / windowMs * graphW);
@@ -192,6 +187,9 @@ namespace drumkick {
         return focalTimeMs + (1.0 - fraction) * newVisibleMs;
     }
 
+    // Keeps the visible window inside the last bufferMs of history (so older
+    // events can still be panned back to) but never past the newest sample or
+    // before the take origin.
     inline double clampViewEndMs(double viewEndMs, double visibleMs, double latestEndMs, double originMs) {
         const double minEnd = std::min(latestEndMs,
                                        std::max(originMs, latestEndMs - bufferMs + visibleMs));
@@ -199,6 +197,8 @@ namespace drumkick {
     }
 
     inline double snapToSixteenthMs(double timeMs, double originMs, double beatMs, double maxOffsetMs) {
+        // Only snap when the nearest 1/16 grid line is within maxOffsetMs;
+        // otherwise keep the free time so deliberate off-grid markers survive.
         if (beatMs <= 0.0 || maxOffsetMs < 0.0)
             return timeMs;
 
@@ -221,72 +221,12 @@ namespace drumkick {
     }
 
     inline double nearestBeatOffsetMs(double hitMs, double referenceBeatMs, double periodMs) {
+        // Signed distance to the closest beat: negative = early, positive = late.
         if (periodMs <= 0.0)
             return 0.0;
 
         const double beatIndex = std::round((hitMs - referenceBeatMs) / periodMs);
         return hitMs - (referenceBeatMs + beatIndex * periodMs);
-    }
-
-    inline std::string serializeLanes(const std::vector<int>& lanes) {
-        std::string result;
-
-        for (size_t i = 0; i < lanes.size(); ++i) {
-            if (i != 0)
-                result += ',';
-
-            result += std::to_string(lanes[i]);
-        }
-
-        return result;
-    }
-
-    inline std::vector<int> parseLanes(const std::string& text) {
-        std::vector<int> result;
-        size_t start = 0;
-
-        while (start <= text.size()) {
-            size_t comma = text.find(',', start);
-
-            if (comma == std::string::npos)
-                comma = text.size();
-
-            size_t begin = start;
-            size_t end = comma;
-
-            while (begin < end && (text[begin] == ' ' || text[begin] == '\t'))
-                ++begin;
-
-            while (end > begin && (text[end - 1] == ' ' || text[end - 1] == '\t'))
-                --end;
-
-            if (begin < end) {
-                bool valid = true;
-                int value = 0;
-
-                for (size_t i = begin; i < end; ++i) {
-                    const char c = text[i];
-
-                    if (c < '0' || c > '9' || value > 127) {
-                        valid = false;
-                        break;
-                    }
-
-                    value = value * 10 + (c - '0');
-                }
-
-                if (valid && value >= 0 && value < 128
-                    && std::find(result.begin(), result.end(), value) == result.end())
-                    result.push_back(value);
-            }
-
-            if (comma == text.size())
-                break;
-
-            start = comma + 1;
-        }
-
-        return result;
     }
 
     inline std::string formatSecondsInterval(double deltaMs) {
@@ -304,66 +244,6 @@ namespace drumkick {
         return buffer;
     }
 
-    enum class TimingMismatchClass {
-        Excellent,
-        Good,
-        Ok,
-        Sloppy,
-        Missed
-    };
-
-    class TimingMismatch {
-    public:
-        explicit TimingMismatch(double offset)
-            : offsetMs(offset) {}
-
-        double mismatchMs() const {
-            return offsetMs;
-        }
-
-        double magnitudeMs() const {
-            return std::abs(offsetMs);
-        }
-
-        TimingMismatchClass classification() const {
-            const double magnitude = magnitudeMs();
-            if (magnitude < 10.0)
-                return TimingMismatchClass::Excellent;
-            if (magnitude < 25.0)
-                return TimingMismatchClass::Good;
-            if (magnitude < 40.0)
-                return TimingMismatchClass::Ok;
-            if (magnitude < 100.0)
-                return TimingMismatchClass::Sloppy;
-            return TimingMismatchClass::Missed;
-        }
-
-        std::uint32_t color() const {
-            switch (classification()) {
-                case TimingMismatchClass::Excellent: return 0xff4caf50;
-                case TimingMismatchClass::Good: return 0xffffe04d;
-                case TimingMismatchClass::Ok: return 0xffff9e2e;
-                case TimingMismatchClass::Sloppy: return 0xffff4d4d;
-                case TimingMismatchClass::Missed: return 0xff4db8ff;
-            }
-            return 0xffa0a6b0;
-        }
-
-        std::string description() const {
-            switch (classification()) {
-                case TimingMismatchClass::Excellent: return "Excellent";
-                case TimingMismatchClass::Good: return "Good";
-                case TimingMismatchClass::Ok: return "Ok";
-                case TimingMismatchClass::Sloppy: return "Sloppy";
-                case TimingMismatchClass::Missed: return "Missed";
-            }
-            return {};
-        }
-
-    private:
-        double offsetMs;
-    };
-
     struct TimingStats {
         int count = 0;
         double mean = 0.0;
@@ -378,6 +258,8 @@ namespace drumkick {
         }
 
         void add(double offsetMs) {
+            // Welford's online algorithm: numerically stable running mean and
+            // sum of squared deviations (m2) without storing all samples.
             last = offsetMs;
             ++count;
             const double delta = offsetMs - mean;
@@ -481,14 +363,6 @@ namespace drumkick {
         return nullptr;
     }
 
-    inline const DrumDefinition* catalogDrumForNote(int note) {
-        for (const auto& definition : drumCatalog())
-            if (definition.defaultNote == note)
-                return &definition;
-
-        return nullptr;
-    }
-
     struct KitDrum {
         std::string id;
         int note = 36;
@@ -561,6 +435,9 @@ namespace drumkick {
     }
 
     inline bool migrateKitDrum(KitDrum& drum) {
+        // Returns false for drums removed from the catalog (dropped by
+        // sanitizeKit); otherwise rewrites legacy ids and only remaps the note
+        // when it still holds the old default (preserving user MIDI-learn edits).
         static const char* const removedIds[] = {
             "hand-clap", "cowbell", "tambourine", "aux.head", "aux.rim"
         };
@@ -612,40 +489,6 @@ namespace drumkick {
                 continue;
 
             result.push_back(drum);
-        }
-
-        return result;
-    }
-
-    inline const DrumDefinition* catalogDrumForLaneNote(int note) {
-        if (note == 48)
-            return findCatalogDrum("tom.high");
-
-        if (note == 47)
-            return findCatalogDrum("tom.mid");
-
-        if (note == 41 || note == 58)
-            return findCatalogDrum("tom.floor");
-
-        return catalogDrumForNote(note);
-    }
-
-    inline std::vector<KitDrum> kitFromLanes(const std::vector<int>& lanes) {
-        std::vector<KitDrum> result;
-
-        for (const int note : lanes) {
-            if (note < 0 || note >= 128 || kitHasNote(result, note))
-                continue;
-
-            if (const auto* definition = catalogDrumForLaneNote(note)) {
-                if (kitHasId(result, definition->id))
-                    continue;
-
-                result.push_back({ definition->id, note });
-            }
-            else {
-                result.push_back({ "legacy." + std::to_string(note), note });
-            }
         }
 
         return result;
@@ -709,6 +552,9 @@ namespace drumkick {
     }
 
     inline bool parseKit(const std::string& text, std::vector<KitDrum>& result) {
+        // Comma-separated "id:note[:enabled]" tokens; malformed tokens and
+        // duplicate ids/notes are skipped rather than rejecting the whole string.
+        // Returns false only when non-empty input yields no valid drums.
         result.clear();
 
         if (text.empty())
@@ -756,6 +602,8 @@ namespace drumkick {
     }
 
     // Pure beat timing: advance() once per sample, returns the beat index that fires.
+    // The fractional countdown carries over, so non-integer samples-per-beat at
+    // arbitrary BPM/rate stay accurate; "- 1.0" accounts for the current sample.
     struct BeatScheduler {
         double bpm = 120.0;
         double sampleRate = 44100.0;
@@ -796,6 +644,8 @@ namespace drumkick {
                 loopSteps = patternStepsPerBar;
 
             if (samplesToNextStep <= 0.0) {
+                // Loop length can change when the pattern is edited; fold the
+                // current position into the new loop before firing.
                 if (nextStep >= loopSteps)
                     nextStep %= loopSteps;
 

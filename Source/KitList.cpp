@@ -15,6 +15,8 @@ KitEditor::KitList::KitList(KitEditor& ownerToUse) : owner(ownerToUse) {
     noteEditor.setColour(juce::TextEditor::highlightColourId, juce::Colour(0xff2e4a6b));
     noteEditor.onReturnKey = [this] { commitNoteEdit(); };
     noteEditor.onEscapeKey = [this] { cancelNoteEdit(); };
+    // commitNoteEdit()/cancelNoteEdit() clear editingRow before dropping focus,
+    // so the re-entrant onFocusLost call becomes a no-op.
     noteEditor.onFocusLost = [this] { commitNoteEdit(); };
     addChildComponent(noteEditor);
 }
@@ -187,6 +189,8 @@ void KitEditor::KitList::mouseDrag(const juce::MouseEvent& e) {
     const int target = rowAtClamped(e.position.y);
 
     if (target >= 0 && target != draggingIndex) {
+        // Mutate the shown kit directly for live reorder feedback; the owner only
+        // persists/propagates the change once on mouseUp().
         drumkick::moveKitDrum(owner.kit, draggingIndex, target);
         draggingIndex = target;
         repaint();
@@ -303,6 +307,7 @@ int KitEditor::KitList::rowAtClamped(float y) const {
     if (owner.kit.empty())
         return -1;
 
+    // Clamp to the last row so dragging past the bottom still reorders to the end.
     const int row = static_cast<int>(std::floor((y - 4.0f) / static_cast<float>(rowHeight)));
     return juce::jlimit(0, static_cast<int>(owner.kit.size()) - 1, row);
 }

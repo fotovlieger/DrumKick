@@ -34,7 +34,7 @@ target_compile_definitions(DrumKick PRIVATE
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:DrumKick,JUCE_PRODUCT_NAME>"
-    JUCE_APPLICATION_VERSION_STRING="0.1.25"
+    JUCE_APPLICATION_VERSION_STRING="0.1.26"
 )
 
 target_link_libraries(DrumKick PRIVATE
@@ -54,5 +54,8 @@ else()
     add_executable(DrumKickTest Tests/DrumKickTest.cpp)
     target_include_directories(DrumKickTest PRIVATE Source)
     target_compile_options(DrumKickTest PRIVATE -Wall -Wextra)
+    if(NOT MSVC)
+        target_compile_options(DrumKickTest PRIVATE -UNDEBUG)
+    endif()
     add_test(NAME DrumKickTest COMMAND DrumKickTest)
 endif()

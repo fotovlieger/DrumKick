@@ -11,6 +11,8 @@ juce::String HitGraph::serializeSession(double bpm, int meter, bool bars) const 
         hitCopy = hits;
     }
 
+    // Store event times relative to gridOriginMs so a saved take keeps its bar
+    // alignment when reloaded later (wall-clock timestamps are not meaningful).
     const double origin = gridOriginMs;
     juce::DynamicObject::Ptr root = new juce::DynamicObject();
     root->setProperty("format", "DrumKickSession");
@@ -105,7 +107,9 @@ bool HitGraph::loadSession(const juce::String& json, double& bpmOut, int& meterO
         }
     }
 
-    const double newOrigin = viewEndMs - maxRel; // Anchor the end of the take to the current view edge.
+    // maxRel is the span from origin to the last event; anchoring the origin to
+    // viewEndMs - maxRel makes the whole take fill the view ending at the current edge.
+    const double newOrigin = viewEndMs - maxRel;
     stoppedEndMs = viewEndMs;
 
     if (maxRel > 0.0)
@@ -123,6 +127,7 @@ bool HitGraph::loadSession(const juce::String& json, double& bpmOut, int& meterO
     }
 
     markers.clear();
+    nextMarkerId = 1;
     std::sort(loadedMarkers.begin(), loadedMarkers.end(),
               [](const LoadedMarker& a, const LoadedMarker& b) { return a.relTimeMs < b.relTimeMs; });
 
@@ -157,6 +162,8 @@ void HitGraph::deleteBefore(int index) {
                   markers.end());
     selectedMarkerIds.clear();
 
+    // The old origin was probably one of the deleted events; recompute it from
+    // the earliest remaining hit/marker so the grid stays attached to content.
     double origin = std::numeric_limits<double>::max();
     {
         const juce::SpinLock::ScopedLockType lock(hitLock);
@@ -211,6 +218,8 @@ void HitGraph::openMarkerDialog(int index) {
     window->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
     markerDialog = std::move(window);
 
+    // deleteWhenDismissed=false: markerDialog owns the window and
+    // finishMarkerDialog() deletes it once the modal callback fires.
     juce::Component::SafePointer<HitGraph> safeThis(this);
     markerDialog->enterModalState(true,
                                   juce::ModalCallbackFunction::create([safeThis, index](int result) {

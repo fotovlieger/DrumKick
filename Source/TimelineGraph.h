@@ -134,7 +134,8 @@ inline void drawTimelineGrid(juce::Graphics& g, const juce::Rectangle<float>& ge
                 drawSolidLine(x, colourBarLine);
 
                 if (((b % labelStep) + labelStep) % labelStep == 0)
-                    drawLabel(x, juce::String(b + 1), juce::Colour(0xffe6eaf0));
+                    drawLabel(x, juce::String(drumkick::displayBarNumber(b)),
+                              juce::Colour(0xffe6eaf0));
             }
         }
     }

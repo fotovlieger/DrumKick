@@ -106,6 +106,11 @@ bool HitGraph::loadSession(const juce::String& json, double& bpmOut, int& meterO
     }
 
     const double newOrigin = viewEndMs - maxRel; // Anchor the end of the take to the current view edge.
+    stoppedEndMs = viewEndMs;
+
+    if (maxRel > 0.0)
+        visibleMs = clampVisibleForComponent(maxRel);
+
     {
         const juce::SpinLock::ScopedLockType lock(hitLock);
         hits.clear();

@@ -33,6 +33,14 @@ class MetronomeButton : public juce::Button {
 public:
     MetronomeButton() : juce::Button("Metronome") {}
 
+    void setModeLabel(const juce::String& text) {
+        if (modeLabel == text)
+            return;
+
+        modeLabel = text;
+        repaint();
+    }
+
     void paintButton(juce::Graphics& g, bool shouldDrawButtonAsHighlighted,
                      bool shouldDrawButtonAsDown) override {
         const auto bounds = getLocalBounds().toFloat().reduced(0.0f, 2.0f);
@@ -42,9 +50,10 @@ public:
         g.setColour(active ? juce::Colour(0xff6fb6ff) : juce::Colour(0xff8b93a3));
         g.drawRoundedRectangle(bounds, 4.0f, 1.2f);
 
-        const float cx = bounds.getCentreX();
+        const float iconWidth = bounds.getWidth() * 0.45f;
+        const float cx = bounds.getX() + iconWidth * 0.5f;
         const float cy = bounds.getCentreY();
-        const float bodyW = juce::jmin(bounds.getWidth() * 0.42f, bounds.getHeight() * 0.5f);
+        const float bodyW = juce::jmin(iconWidth * 0.9f, bounds.getHeight() * 0.5f);
         const float bodyH = bounds.getHeight() * 0.62f;
         const auto iconColour = active ? juce::Colour(0xffffffff) : juce::Colour(0xffc3c9d4);
         g.setColour(iconColour);
@@ -71,7 +80,18 @@ public:
 
         g.drawLine(cx - bodyW * 0.75f, cy + bodyH * 0.5f,
                    cx + bodyW * 0.75f, cy + bodyH * 0.5f, 1.6f);
+
+        if (modeLabel.isNotEmpty()) {
+            g.setColour(active ? juce::Colour(0xffffffff) : juce::Colour(0xffc3c9d4));
+            g.setFont(juce::FontOptions(11.0f));
+            g.drawText(modeLabel, bounds.getX() + iconWidth, bounds.getY(),
+                       bounds.getWidth() - iconWidth, bounds.getHeight(),
+                       juce::Justification::centred);
+        }
     }
+
+private:
+    juce::String modeLabel;
 };
 
 class HamburgerButton : public juce::Button {

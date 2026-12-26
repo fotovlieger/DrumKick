@@ -16,6 +16,11 @@
 #include "UiComponents.h"
 
 struct MetroState {
+    MetroState() {
+        for (auto& word : patternClickWords)
+            word.store(0, std::memory_order_relaxed);
+    }
+
     std::atomic<float> bpm { 120.0f };
     std::atomic<bool> running { false };
     std::atomic<int> beat { -1 };
@@ -24,6 +29,9 @@ struct MetroState {
     std::atomic<double> outputLatencyMs { 0.0 };
     std::atomic<double> runStartMs { 0.0 };
     std::atomic<int> beatsPerBar { drumkick::beatsPerBar };
+    std::atomic<int> mode { static_cast<int>(drumkick::MetronomeMode::Off) };
+    std::array<std::atomic<std::uint64_t>, drumkick::patternClickWordCount> patternClickWords;
+    std::atomic<int> patternMaxStep { -1 };
 };
 
 class MainComponent : public juce::AudioAppComponent,
@@ -57,7 +65,9 @@ private:
     void resetClick();
     void updateStartButton();
     void setMetronomeRunning(bool shouldRun);
-    void toggleMetronome();
+    void setMetronomeMode(drumkick::MetronomeMode mode);
+    void cycleMetronomeMode();
+    void updatePatternSteps();
     void handleStoppedChanged(bool stoppedNow);
     void refreshMidiInputs();
     void timerCallback() override;
@@ -99,11 +109,11 @@ private:
     double lastSavedZoom = drumkick::defaultVisibleMs;
     std::vector<drumkick::KitDrum> kit;
     bool barsMode = true;
-    bool metronomeWasRunningBeforeStop = false;
 
     MetroState metro;
     std::atomic<bool> restartFlag { true };
     drumkick::BeatScheduler scheduler;
+    drumkick::StepScheduler stepScheduler;
 
     juce::SpinLock timingLock;
     drumkick::TimingStats timing;

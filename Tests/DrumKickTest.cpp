@@ -58,6 +58,11 @@ int main() {
     assert(clampVisibleMs(100.0) == minVisibleMs);
     assert(clampVisibleMs(500000.0) == maxVisibleMs);
     assert(clampVisibleMs(5000.0) == 5000.0);
+    assert(centeredViewEndMs(1000.0, 5000.0) == 3500.0);
+    assert(displayBarNumber(-2) == -2);
+    assert(displayBarNumber(-1) == -1);
+    assert(displayBarNumber(0) == 1);
+    assert(displayBarNumber(1) == 2);
 
     {
         const double oldEnd = 10000.0, oldVis = 5000.0, focal = 7500.0;
@@ -348,6 +353,61 @@ int main() {
         assert(kitHasNote(kit, 38));
         assert(kitHasNote(kit, 38, 8) == false);
         assert(kitHasNote(kit, 38, 0) == true);
+    }
+
+    // Metronome modes cycle off -> on -> bar -> pattern -> off.
+    {
+        auto mode = MetronomeMode::Off;
+        assert(std::string(metronomeModeLabel(mode)) == "Off");
+        mode = nextMetronomeMode(mode);
+        assert(mode == MetronomeMode::On && std::string(metronomeModeLabel(mode)) == "On");
+        mode = nextMetronomeMode(mode);
+        assert(mode == MetronomeMode::Bar && std::string(metronomeModeLabel(mode)) == "Bar");
+        mode = nextMetronomeMode(mode);
+        assert(mode == MetronomeMode::Pattern && std::string(metronomeModeLabel(mode)) == "Pattern");
+        mode = nextMetronomeMode(mode);
+        assert(mode == MetronomeMode::Off && std::string(metronomeModeLabel(mode)) == "Off");
+    }
+
+    // Pattern clicks cover every measure, collapse simultaneous hits and ignore bad steps.
+    {
+        const std::vector<PatternHit> hits {
+            { 36, 0 }, { 42, 0 }, { 38, 4 }, { 42, 8 }, { 36, 15 },
+            { 40, 17 }, { 38, 31 }, { 36, -1 }, { 36, patternClickStepCapacity }
+        };
+        const auto clicks = buildPatternClicks(hits);
+        assert(clicks.maxStep == 31);
+        assert(patternClicksAt(clicks, 0));
+        assert(patternClicksAt(clicks, 4));
+        assert(patternClicksAt(clicks, 8));
+        assert(patternClicksAt(clicks, 15));
+        assert(! patternClicksAt(clicks, 16));
+        assert(patternClicksAt(clicks, 17));
+        assert(patternClicksAt(clicks, 31));
+        assert(! patternClicksAt(clicks, 32));
+        assert(! patternClicksAt(clicks, -1));
+        assert(patternLoopSteps(31, 16) == 32);
+        assert(patternLoopSteps(15, 16) == 16);
+        assert(patternLoopSteps(31, 12) == 36);
+        assert(patternLoopSteps(-1, 16) == patternStepsPerBar);
+        assert(buildPatternClicks({}).maxStep == -1);
+    }
+
+    // 16th-note step scheduler fires once per 16th and wraps across two measures.
+    {
+        StepScheduler steps;
+        steps.sampleRate = 400.0;
+        steps.reset();
+        int fired = 0;
+        for (int sample = 0; sample < 1650; ++sample) {
+            const int step = steps.advance(120.0, 32);
+            if (step >= 0) {
+                assert(step == fired % 32);
+                assert(sample % 50 == 0);
+                ++fired;
+            }
+        }
+        assert(fired == 33);
     }
 
     std::cout << "DrumKick logic tests passed\n";

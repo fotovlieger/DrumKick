@@ -25,6 +25,71 @@ namespace drumkick {
         int step;
     };
 
+    enum class MetronomeMode {
+        Off,
+        On,
+        Bar,
+        Pattern
+    };
+
+    inline const char* metronomeModeLabel(MetronomeMode mode) {
+        switch (mode) {
+            case MetronomeMode::Off: return "Off";
+            case MetronomeMode::On: return "On";
+            case MetronomeMode::Bar: return "Bar";
+            case MetronomeMode::Pattern: return "Pattern";
+        }
+        return "Off";
+    }
+
+    inline MetronomeMode nextMetronomeMode(MetronomeMode mode) {
+        switch (mode) {
+            case MetronomeMode::Off: return MetronomeMode::On;
+            case MetronomeMode::On: return MetronomeMode::Bar;
+            case MetronomeMode::Bar: return MetronomeMode::Pattern;
+            case MetronomeMode::Pattern: return MetronomeMode::Off;
+        }
+        return MetronomeMode::Off;
+    }
+
+    inline constexpr int patternClickWordCount = 16;
+    inline constexpr int patternClickStepCapacity = patternClickWordCount * 64;
+
+    struct PatternClicks {
+        std::array<std::uint64_t, patternClickWordCount> words {};
+        int maxStep = -1;
+    };
+
+    inline PatternClicks buildPatternClicks(const std::vector<PatternHit>& hits) {
+        PatternClicks clicks;
+
+        for (const auto& hit : hits) {
+            if (hit.step < 0 || hit.step >= patternClickStepCapacity)
+                continue;
+
+            clicks.words[static_cast<size_t>(hit.step / 64)]
+                |= std::uint64_t { 1 } << (hit.step % 64);
+            clicks.maxStep = std::max(clicks.maxStep, hit.step);
+        }
+
+        return clicks;
+    }
+
+    inline bool patternClicksAt(const PatternClicks& clicks, int step) {
+        if (step < 0 || step >= patternClickStepCapacity)
+            return false;
+
+        return (clicks.words[static_cast<size_t>(step / 64)]
+                & (std::uint64_t { 1 } << (step % 64))) != 0;
+    }
+
+    inline int patternLoopSteps(int maxStep, int stepsPerBar) {
+        if (maxStep < 0 || stepsPerBar <= 0)
+            return patternStepsPerBar;
+
+        return ((maxStep / stepsPerBar) + 1) * stepsPerBar;
+    }
+
     struct MidiHit {
         int note = 0;
         double timeMs = 0.0;
@@ -111,6 +176,14 @@ namespace drumkick {
 
     inline double clampVisibleMs(double visibleMs) {
         return std::clamp(visibleMs, minVisibleMs, maxVisibleMs);
+    }
+
+    inline double centeredViewEndMs(double nowMs, double visibleMs) {
+        return nowMs + visibleMs * 0.5;
+    }
+
+    inline long long displayBarNumber(long long barIndex) {
+        return barIndex < 0 ? barIndex : barIndex + 1;
     }
 
     // Returns the right edge that keeps focalTimeMs at the same screen x while zooming.
@@ -704,6 +777,35 @@ namespace drumkick {
             }
 
             samplesToNextBeat -= 1.0;
+            return -1;
+        }
+    };
+
+    struct StepScheduler {
+        double sampleRate = 44100.0;
+        double samplesToNextStep = 0.0;
+        int nextStep = 0;
+
+        void reset() {
+            samplesToNextStep = 0.0;
+            nextStep = 0;
+        }
+
+        int advance(double bpm, int loopSteps = patternStepsPerBar) {
+            if (loopSteps <= 0)
+                loopSteps = patternStepsPerBar;
+
+            if (samplesToNextStep <= 0.0) {
+                if (nextStep >= loopSteps)
+                    nextStep %= loopSteps;
+
+                const int fired = nextStep;
+                nextStep = (nextStep + 1) % loopSteps;
+                samplesToNextStep += samplesPerBeat(bpm, sampleRate) * 0.25 - 1.0;
+                return fired;
+            }
+
+            samplesToNextStep -= 1.0;
             return -1;
         }
     };

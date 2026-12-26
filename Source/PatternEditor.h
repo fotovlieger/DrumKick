@@ -17,13 +17,20 @@ public:
         addAndMakeVisible(loadButton);
 
         saveButton.setButtonText("Save");
-        saveButton.onClick = [this] { chooseSaveFile(); };
+        saveButton.onClick = [this] { saveToCurrentOrPrompt(); };
         addAndMakeVisible(saveButton);
+
+        saveAsButton.setButtonText("Save As");
+        saveAsButton.onClick = [this] { chooseSaveAsFile(); };
+        addAndMakeVisible(saveAsButton);
 
         clearButton.setButtonText("Clear");
         clearButton.onClick = [this] {
             hits.clear();
             repaint();
+
+            if (onHitsChanged)
+                onHitsChanged();
         };
         addAndMakeVisible(clearButton);
 
@@ -36,6 +43,7 @@ public:
     }
 
     std::function<void()> onDone;
+    std::function<void()> onHitsChanged;
 
     void setKit(const std::vector<drumkick::KitDrum>& newKit) {
         kit = newKit;
@@ -154,6 +162,8 @@ public:
         top.removeFromRight(6);
         clearButton.setBounds(top.removeFromRight(64).reduced(0, 8));
         top.removeFromRight(6);
+        saveAsButton.setBounds(top.removeFromRight(76).reduced(0, 8));
+        top.removeFromRight(6);
         saveButton.setBounds(top.removeFromRight(64).reduced(0, 8));
         top.removeFromRight(6);
         loadButton.setBounds(top.removeFromRight(64).reduced(0, 8));
@@ -233,6 +243,24 @@ private:
         else {
             hits.push_back({ note, step });
         }
+
+        if (onHitsChanged)
+            onHitsChanged();
+    }
+
+    void fitViewToPattern() {
+        int maxStep = -1;
+
+        for (const auto& hit : hits)
+            maxStep = juce::jmax(maxStep, hit.step);
+
+        const int stepsPerBar = juce::jmax(1, gridBeatsPerBar) * 4;
+        const int loopSteps = drumkick::patternLoopSteps(maxStep, stepsPerBar);
+        const double durationMs = static_cast<double>(loopSteps) * gridBeatMs * 0.25;
+
+        visibleMs = clampVisibleForComponent(durationMs);
+        viewEndMs = visibleMs;
+        repaint();
     }
 
     juce::String serializePattern() const {
@@ -287,7 +315,11 @@ private:
         }
 
         hits = std::move(loadedHits);
-        repaint();
+        fitViewToPattern();
+
+        if (onHitsChanged)
+            onHitsChanged();
+
         return true;
     }
 
@@ -329,7 +361,27 @@ private:
         settings.saveIfNeeded();
     }
 
-    void chooseSaveFile() {
+    void saveToFile(const juce::File& file) {
+        if (! file.replaceWithText(serializePattern())) {
+            juce::AlertWindow::showMessageBoxAsync(
+                juce::MessageBoxIconType::WarningIcon, "Save failed",
+                "Could not write " + file.getFileName(), "OK", this);
+            return;
+        }
+
+        currentFile = file;
+    }
+
+    void saveToCurrentOrPrompt() {
+        if (currentFile == juce::File()) {
+            chooseSaveAsFile();
+            return;
+        }
+
+        saveToFile(currentFile);
+    }
+
+    void chooseSaveAsFile() {
         const auto dir = rememberedDirectory();
         const auto name = juce::Time::getCurrentTime().formatted("%Y%m%d_%H%M%S") + ".drumpat";
         fileChooser = std::make_unique<juce::FileChooser>("Save pattern", dir.getChildFile(name),
@@ -352,13 +404,7 @@ private:
                                          file = file.withFileExtension(".drumpat");
 
                                      safeThis->rememberDirectoryOf(file);
-
-                                     if (! file.replaceWithText(safeThis->serializePattern())) {
-                                         juce::AlertWindow::showMessageBoxAsync(
-                                             juce::MessageBoxIconType::WarningIcon, "Save failed",
-                                             "Could not write " + file.getFileName(), "OK",
-                                             safeThis.getComponent());
-                                     }
+                                     safeThis->saveToFile(file);
                                  });
     }
 
@@ -380,7 +426,10 @@ private:
 
                                      safeThis->rememberDirectoryOf(file);
 
-                                     if (! safeThis->loadPattern(file.loadFileAsString())) {
+                                     if (safeThis->loadPattern(file.loadFileAsString())) {
+                                         safeThis->currentFile = file;
+                                     }
+                                     else {
                                          juce::AlertWindow::showMessageBoxAsync(
                                              juce::MessageBoxIconType::WarningIcon, "Load failed",
                                              "Could not read " + file.getFileName(), "OK",
@@ -396,8 +445,10 @@ private:
     int gridBeatsPerBar = drumkick::beatsPerBar;
     bool viewInitialised = false;
     std::unique_ptr<juce::FileChooser> fileChooser;
+    juce::File currentFile;
     juce::TextButton loadButton;
     juce::TextButton saveButton;
+    juce::TextButton saveAsButton;
     juce::TextButton clearButton;
     juce::TextButton doneButton;
 };

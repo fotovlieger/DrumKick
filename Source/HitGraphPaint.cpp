@@ -307,6 +307,12 @@ void HitGraph::paint(juce::Graphics& g) {
             g.fillEllipse(x - radius, y - radius, radius * 2.0f, radius * 2.0f);
         }
     }
+
+    if (! stopped.load(std::memory_order_relaxed)) {
+        const float cursorX = graphX + graphW * 0.5f;
+        g.setColour(juce::Colours::white);
+        g.fillRect(cursorX - 1.0f, graphTop, 2.0f, axisY - graphTop);
+    }
 }
 
 void HitGraph::handleGraphTap(const juce::Point<float>& pos) {

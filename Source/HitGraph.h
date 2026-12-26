@@ -62,8 +62,26 @@ public:
 
         if (shouldStop) {
             if (! stopped.load(std::memory_order_relaxed)) {
-                viewEndMs = juce::Time::getMillisecondCounterHiRes();
-                stoppedEndMs = viewEndMs;
+                const double nowMs = juce::Time::getMillisecondCounterHiRes();
+                double lastNoteMs = -1.0;
+                {
+                    const juce::SpinLock::ScopedLockType lock(hitLock);
+
+                    for (const auto& hit : hits)
+                        lastNoteMs = juce::jmax(lastNoteMs, hit.timeMs);
+                }
+
+                double endMs = lastNoteMs;
+
+                if (endMs < 0.0)
+                    for (const auto& marker : markers)
+                        endMs = juce::jmax(endMs, marker.timeMs);
+
+                if (endMs < 0.0)
+                    endMs = nowMs;
+
+                viewEndMs = endMs;
+                stoppedEndMs = endMs;
                 stopped.store(true, std::memory_order_relaxed);
                 changed = true;
             }
@@ -80,7 +98,8 @@ public:
                 selectedMarkerIds.clear();
                 nextMarkerId = 1;
                 nextMarkerNumber = 1;
-                liveEndMs = viewEndMs = juce::Time::getMillisecondCounterHiRes();
+                liveEndMs = juce::Time::getMillisecondCounterHiRes();
+                viewEndMs = drumkick::centeredViewEndMs(liveEndMs, visibleMs);
                 gridOriginMs = liveEndMs;
 
                 if (onTimeOriginChanged)
@@ -223,7 +242,7 @@ public:
     }
 
     double getLiveViewEndMs() const override {
-        return liveEndMs;
+        return drumkick::centeredViewEndMs(liveEndMs, visibleMs);
     }
 
 private:
@@ -232,7 +251,7 @@ private:
             return;
 
         liveEndMs = frameMs;
-        viewEndMs = liveEndMs;
+        viewEndMs = drumkick::centeredViewEndMs(liveEndMs, visibleMs);
 
         if (frameMs - lastPruneMs >= 500.0) {
             lastPruneMs = frameMs;

@@ -5,7 +5,7 @@
 #include <cmath>
 
 #ifndef JUCE_APPLICATION_VERSION_STRING
- #define JUCE_APPLICATION_VERSION_STRING "0.1.21"
+ #define JUCE_APPLICATION_VERSION_STRING "0.1.25"
 #endif
 
 namespace {
@@ -71,7 +71,8 @@ MainComponent::MainComponent() {
     bpmSlider.setColour(juce::Slider::thumbColourId, juce::Colour(0xff4db8ff));
     addAndMakeVisible(bpmSlider);
 
-    metroButton.onClick = [this] { toggleMetronome(); };
+    metroButton.setModeLabel(drumkick::metronomeModeLabel(drumkick::MetronomeMode::Off));
+    metroButton.onClick = [this] { cycleMetronomeMode(); };
     addAndMakeVisible(metroButton);
 
     startButton.setButtonText("Start");
@@ -135,6 +136,7 @@ MainComponent::MainComponent() {
     addAndMakeVisible(kitButton);
 
     patternEditor.onDone = [this] { showPatternEditor(false); };
+    patternEditor.onHitsChanged = [this] { updatePatternSteps(); };
     addChildComponent(patternEditor);
 
     kitEditor.onDone = [this] { showKitEditor(false); };
@@ -158,6 +160,7 @@ MainComponent::MainComponent() {
     graph.setVisibleMs(savedZoom);
     graph.setKit(kit);
     patternEditor.setKit(drumkick::enabledKit(kit));
+    updatePatternSteps();
     kitEditor.setKit(kit);
     graph.onLanesReordered = [this] {
         applyKit(graph.getKit());
@@ -247,7 +250,7 @@ void MainComponent::resized() {
     bpmSlider.setBounds(sliderArea.reduced(0, 8));
 
     top.removeFromLeft(8);
-    metroButton.setBounds(top.removeFromLeft(64).reduced(0, 8));
+    metroButton.setBounds(top.removeFromLeft(84).reduced(0, 8));
     top.removeFromLeft(4);
     beatArea = top.removeFromLeft(100);
     top.removeFromLeft(6);
@@ -430,6 +433,16 @@ void MainComponent::setMainControlsVisible(bool visible) {
     graph.setVisible(visible);
 }
 
+void MainComponent::updatePatternSteps() {
+    const auto clicks = drumkick::buildPatternClicks(patternEditor.getHits());
+
+    for (size_t i = 0; i < clicks.words.size(); ++i)
+        metro.patternClickWords[i].store(clicks.words[i], std::memory_order_relaxed);
+
+    metro.patternMaxStep.store(clicks.maxStep, std::memory_order_relaxed);
+    graph.setPatternOverlay(patternEditor.getHits());
+}
+
 void MainComponent::showPatternEditor(bool shouldShow) {
     if (shouldShow && optionsDialog.isVisible())
         optionsDialog.close();
@@ -439,7 +452,7 @@ void MainComponent::showPatternEditor(bool shouldShow) {
     patternEditor.setKit(drumkick::enabledKit(kit));
     patternEditor.setBounds(getLocalBounds());
     patternEditor.setVisible(shouldShow);
-    graph.setPatternOverlay(patternEditor.getHits());
+    updatePatternSteps();
     setMainControlsVisible(! shouldShow);
 
     if (shouldShow)

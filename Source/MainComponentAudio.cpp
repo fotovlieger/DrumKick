@@ -6,6 +6,8 @@
 void MainComponent::prepareToPlay(int, double sampleRate) {
     scheduler.sampleRate = sampleRate > 0.0 ? sampleRate : 44100.0;
     scheduler.reset();
+    stepScheduler.sampleRate = scheduler.sampleRate;
+    stepScheduler.reset();
     metro.beat.store(-1, std::memory_order_relaxed);
     metro.lastBeatMs.store(0.0, std::memory_order_relaxed);
     metro.runStartMs.store(0.0, std::memory_order_relaxed);
@@ -23,6 +25,7 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info) 
 
     if (restartFlag.exchange(false, std::memory_order_relaxed)) {
         scheduler.reset();
+        stepScheduler.reset();
         resetClick();
     }
 
@@ -31,6 +34,16 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info) 
     if (scheduler.nextBeat >= scheduler.beatsPerBar)
         scheduler.nextBeat = 0;
 
+    const auto mode = static_cast<drumkick::MetronomeMode>(
+        metro.mode.load(std::memory_order_relaxed));
+    drumkick::PatternClicks patternClicks;
+    patternClicks.maxStep = metro.patternMaxStep.load(std::memory_order_relaxed);
+
+    for (size_t i = 0; i < patternClicks.words.size(); ++i)
+        patternClicks.words[i] = metro.patternClickWords[i].load(std::memory_order_relaxed);
+
+    const int patternLoop = drumkick::patternLoopSteps(patternClicks.maxStep,
+                                                       scheduler.beatsPerBar * 4);
     const double blockStartMs = juce::Time::getMillisecondCounterHiRes();
     const double msPerSample = 1000.0 / scheduler.sampleRate;
     const float gain = 0.35f;
@@ -38,12 +51,9 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info) 
 
     for (int i = 0; i < info.numSamples; ++i) {
         const int firedBeat = scheduler.advance();
-        if (firedBeat >= 0) {
-            clickSamplesTotal = juce::jmax(1, static_cast<int>(scheduler.sampleRate * 0.055));
-            clickSamplesLeft = clickSamplesTotal;
-            clickPhase = 0.0f;
-            clickFreq = firedBeat == 0 ? 1760.0f : 1100.0f;
+        const int firedStep = stepScheduler.advance(scheduler.bpm, patternLoop);
 
+        if (firedBeat >= 0) {
             const double beatTimeMs = blockStartMs + static_cast<double>(i) * msPerSample;
             metro.beat.store(firedBeat, std::memory_order_relaxed);
             metro.beatPeriodMs.store(60000.0 / drumkick::clampBpm(scheduler.bpm),
@@ -53,6 +63,40 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info) 
             // Beat 0 anchors the graph's time origin for the take.
             if (firedBeat == 0 && metro.runStartMs.load(std::memory_order_relaxed) <= 0.0)
                 metro.runStartMs.store(beatTimeMs, std::memory_order_relaxed);
+        }
+
+        bool triggerClick = false;
+        float triggerFreq = 1100.0f;
+
+        switch (mode) {
+            case drumkick::MetronomeMode::Off:
+                break;
+            case drumkick::MetronomeMode::On:
+                if (firedBeat >= 0) {
+                    triggerClick = true;
+                    triggerFreq = firedBeat == 0 ? 1760.0f : 1100.0f;
+                }
+                break;
+            case drumkick::MetronomeMode::Bar:
+                if (firedBeat == 0) {
+                    triggerClick = true;
+                    triggerFreq = 1760.0f;
+                }
+                break;
+            case drumkick::MetronomeMode::Pattern:
+                if (patternClicks.maxStep >= 0 && firedStep >= 0
+                    && drumkick::patternClicksAt(patternClicks, firedStep)) {
+                    triggerClick = true;
+                    triggerFreq = firedStep == 0 ? 1760.0f : 1100.0f;
+                }
+                break;
+        }
+
+        if (triggerClick) {
+            clickSamplesTotal = juce::jmax(1, static_cast<int>(scheduler.sampleRate * 0.055));
+            clickSamplesLeft = clickSamplesTotal;
+            clickPhase = 0.0f;
+            clickFreq = triggerFreq;
         }
 
         float sample = 0.0f;
@@ -76,9 +120,16 @@ void MainComponent::resetClick() {
 }
 
 void MainComponent::updateStartButton() {
-    const auto text = graph.isStopped() ? juce::String("Start") : juce::String("Stop");
+    const bool stopped = graph.isStopped();
+    const auto text = stopped ? juce::String("Start") : juce::String("Stop");
     if (startButton.getButtonText() != text)
         startButton.setButtonText(text);
+
+    if (saveButton.isEnabled() != stopped)
+        saveButton.setEnabled(stopped);
+
+    if (loadButton.isEnabled() != stopped)
+        loadButton.setEnabled(stopped);
 }
 
 void MainComponent::setMetronomeRunning(bool shouldRun) {
@@ -97,8 +148,6 @@ void MainComponent::setMetronomeRunning(bool shouldRun) {
         metro.lastBeatMs.store(0.0, std::memory_order_relaxed);
     }
 
-    metroButton.setToggleState(shouldRun, juce::dontSendNotification);
-
     // Timing stats only cover the current metronome run.
     {
         const juce::SpinLock::ScopedLockType lock(timingLock);
@@ -107,25 +156,35 @@ void MainComponent::setMetronomeRunning(bool shouldRun) {
     repaint();
 }
 
-void MainComponent::toggleMetronome() {
-    if (graph.isStopped())
-        return;
+void MainComponent::setMetronomeMode(drumkick::MetronomeMode mode) {
+    metro.mode.store(static_cast<int>(mode), std::memory_order_relaxed);
+    metroButton.setModeLabel(drumkick::metronomeModeLabel(mode));
+    metroButton.setToggleState(mode != drumkick::MetronomeMode::Off,
+                               juce::dontSendNotification);
 
-    setMetronomeRunning(! metro.running.load(std::memory_order_relaxed));
+    if (mode == drumkick::MetronomeMode::Off || graph.isStopped())
+        setMetronomeRunning(false);
+    else
+        setMetronomeRunning(true);
+
+    repaint();
+}
+
+void MainComponent::cycleMetronomeMode() {
+    const auto current = static_cast<drumkick::MetronomeMode>(
+        metro.mode.load(std::memory_order_relaxed));
+    setMetronomeMode(drumkick::nextMetronomeMode(current));
 }
 
 void MainComponent::handleStoppedChanged(bool stoppedNow) {
     if (stoppedNow) {
-        metronomeWasRunningBeforeStop = metro.running.load(std::memory_order_relaxed);
-
-        if (metronomeWasRunningBeforeStop)
+        if (metro.running.load(std::memory_order_relaxed))
             setMetronomeRunning(false);
     }
-    else {
-        if (metronomeWasRunningBeforeStop)
-            setMetronomeRunning(true);
-
-        metronomeWasRunningBeforeStop = false;
+    else if (static_cast<drumkick::MetronomeMode>(
+                 metro.mode.load(std::memory_order_relaxed))
+             != drumkick::MetronomeMode::Off) {
+        setMetronomeRunning(true);
     }
 
     updateStartButton();

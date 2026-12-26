@@ -1,0 +1,466 @@
+// MainComponent UI construction, layout, sessions, kit updates and editor switching.
+#include "MainComponent.h"
+
+#include <algorithm>
+#include <cmath>
+
+#ifndef JUCE_APPLICATION_VERSION_STRING
+ #define JUCE_APPLICATION_VERSION_STRING "0.1.20"
+#endif
+
+MainComponent::MainComponent() {
+    gridOriginMs = juce::Time::getMillisecondCounterHiRes();
+
+    const double savedBpm = juce::jlimit(40.0, 240.0, settings.getDoubleValue("bpm", 120.0));
+    const int savedMeter = settings.getIntValue("meter", drumkick::beatsPerBar) == 3 ? 3 : drumkick::beatsPerBar;
+    barsMode = settings.getBoolValue("bars", true);
+    const double savedZoom = drumkick::clampVisibleMs(settings.getDoubleValue("zoom", drumkick::defaultVisibleMs));
+    lastSavedZoom = savedZoom;
+
+    if (settings.containsKey("kit")) {
+        std::vector<drumkick::KitDrum> loadedKit;
+
+        if (drumkick::parseKit(settings.getValue("kit", "").toStdString(), loadedKit))
+            kit = drumkick::sanitizeKit(loadedKit);
+        else
+            kit = drumkick::defaultKit();
+    }
+    else {
+        const auto legacyLanes = drumkick::parseLanes(settings.getValue("lanes", "").toStdString());
+        kit = legacyLanes.empty() ? drumkick::defaultKit() : drumkick::kitFromLanes(legacyLanes);
+        settings.removeValue("lanes");
+    }
+
+    const auto kitText = juce::String(drumkick::serializeKit(kit));
+
+    if (settings.getValue("kit", "") != kitText) {
+        settings.setValue("kit", kitText);
+        settings.saveIfNeeded();
+    }
+
+    bpmLabel.setText("BPM", juce::dontSendNotification);
+    bpmLabel.setJustificationType(juce::Justification::centredRight);
+    addAndMakeVisible(bpmLabel);
+
+    bpmSlider.setSliderStyle(juce::Slider::LinearHorizontal);
+    bpmSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 64, 24);
+    bpmSlider.setRange(40.0, 240.0, 1.0);
+    bpmSlider.setValue(savedBpm);
+    metro.bpm.store(static_cast<float>(savedBpm), std::memory_order_relaxed);
+    bpmSlider.onValueChange = [this] {
+        metro.bpm.store(static_cast<float>(bpmSlider.getValue()), std::memory_order_relaxed);
+        settings.setValue("bpm", bpmSlider.getValue());
+        updateGraphGrid();
+        if (graph.isStopped())
+            graph.repaint();
+    };
+    bpmSlider.onDragEnd = [this] {
+        settings.saveIfNeeded();
+    };
+    bpmSlider.setColour(juce::Slider::backgroundColourId, juce::Colour(0xff3c4454));
+    bpmSlider.setColour(juce::Slider::trackColourId, juce::Colour(0xff4db8ff));
+    bpmSlider.setColour(juce::Slider::thumbColourId, juce::Colour(0xff4db8ff));
+    addAndMakeVisible(bpmSlider);
+
+    metroButton.onClick = [this] { toggleMetronome(); };
+    addAndMakeVisible(metroButton);
+
+    startButton.setButtonText("Start");
+    startButton.onClick = [this] {
+        graph.setStopped(! graph.isStopped());
+    };
+    addAndMakeVisible(startButton);
+
+    graph.onStoppedChanged = [this](bool stoppedNow) { handleStoppedChanged(stoppedNow); };
+
+    metro.beatsPerBar.store(savedMeter, std::memory_order_relaxed);
+    meterButton.setButtonText(savedMeter == 4 ? "4/4" : "3/4");
+    meterButton.onClick = [this] {
+        const int newMeter = metro.beatsPerBar.load(std::memory_order_relaxed) == 4 ? 3 : 4;
+        metro.beatsPerBar.store(newMeter, std::memory_order_relaxed);
+        meterButton.setButtonText(newMeter == 4 ? "4/4" : "3/4");
+        settings.setValue("meter", newMeter);
+        settings.saveIfNeeded();
+        repaint(beatArea);
+        updateGraphGrid();
+        if (graph.isStopped())
+            graph.repaint();
+    };
+
+    axisButton.setButtonText(barsMode ? "Bars" : "Secs");
+    axisButton.onClick = [this] {
+        barsMode = ! barsMode;
+        axisButton.setButtonText(barsMode ? "Bars" : "Secs");
+        settings.setValue("bars", barsMode);
+        settings.saveIfNeeded();
+        updateGraphGrid();
+        graph.repaint();
+    };
+
+    resetButton.setButtonText("Reset");
+    resetButton.onClick = [this] { resetSettings(); };
+
+    hamburgerButton.onClick = [this] {
+        if (patternEditor.isVisible() || kitEditor.isVisible())
+            return;
+
+        optionsDialog.open(*this);
+    };
+    addAndMakeVisible(hamburgerButton);
+    addChildComponent(optionsDialog);
+
+    saveButton.setButtonText("Save");
+    saveButton.onClick = [this] { saveSession(); };
+    addAndMakeVisible(saveButton);
+
+    loadButton.setButtonText("Load");
+    loadButton.onClick = [this] { showLoadMenu(); };
+    addAndMakeVisible(loadButton);
+
+    patternButton.setButtonText("Pattern");
+    patternButton.onClick = [this] { showPatternEditor(true); };
+    addAndMakeVisible(patternButton);
+
+    kitButton.setButtonText("Kit");
+    kitButton.onClick = [this] { showKitEditor(true); };
+    addAndMakeVisible(kitButton);
+
+    patternEditor.onDone = [this] { showPatternEditor(false); };
+    addChildComponent(patternEditor);
+
+    kitEditor.onDone = [this] { showKitEditor(false); };
+    kitEditor.onKitChanged = [this](const std::vector<drumkick::KitDrum>& newKit) {
+        applyKit(newKit);
+    };
+    addChildComponent(kitEditor);
+
+    statusLabel.setFont(juce::FontOptions(12.0f));
+    statusLabel.setColour(juce::Label::textColourId, juce::Colour(0xff9aa3b2));
+    statusLabel.setJustificationType(juce::Justification::centredLeft);
+    addAndMakeVisible(statusLabel);
+
+    timingLabel.setFont(juce::FontOptions(12.0f));
+    timingLabel.setColour(juce::Label::textColourId, juce::Colour(0xff9aa3b2));
+    timingLabel.setJustificationType(juce::Justification::centredRight);
+    timingLabel.setText("Metronome timing: stopped", juce::dontSendNotification);
+    addAndMakeVisible(timingLabel);
+
+    addAndMakeVisible(graph);
+    graph.setVisibleMs(savedZoom);
+    graph.setKit(kit);
+    patternEditor.setKit(drumkick::enabledKit(kit));
+    kitEditor.setKit(kit);
+    graph.onLanesReordered = [this] {
+        applyKit(graph.getKit());
+    };
+
+    graph.onTimeOriginChanged = [this](double newOrigin) {
+        gridOriginMs = newOrigin;
+        updateGraphGrid();
+
+        if (graph.isStopped())
+            graph.repaint();
+    };
+
+    versionLabel.setText("v" JUCE_APPLICATION_VERSION_STRING, juce::dontSendNotification);
+    versionLabel.setFont(juce::FontOptions(11.0f));
+    versionLabel.setColour(juce::Label::textColourId, juce::Colour(0xff6b7382));
+    versionLabel.setJustificationType(juce::Justification::centredRight);
+    versionLabel.setInterceptsMouseClicks(false, false);
+    addAndMakeVisible(versionLabel);
+
+   #if JUCE_ANDROID
+    statusLabel.setText(getAndroidMidiStatus(), juce::dontSendNotification);
+   #else
+    refreshMidiInputs();
+   #endif
+
+    setSize(1100, 620);
+    setAudioChannels(0, 2);
+    startTimerHz(60);
+}
+
+MainComponent::~MainComponent() {
+    stopTimer();
+    settings.saveIfNeeded();
+    for (auto& open : midiInputs)
+        open.input->stop();
+    midiInputs.clear();
+    shutdownAudio();
+}
+
+void MainComponent::paint(juce::Graphics& g) {
+    g.fillAll(juce::Colour(0xff1b1e24));
+
+    const bool running = metro.running.load(std::memory_order_relaxed);
+    const int beat = metro.beat.load(std::memory_order_relaxed);
+    const double audibleBeatMs = metro.lastBeatMs.load(std::memory_order_relaxed)
+                                 + metro.outputLatencyMs.load(std::memory_order_relaxed);
+    const double sinceBeat = juce::Time::getMillisecondCounterHiRes() - audibleBeatMs;
+    const float pulse = (running && sinceBeat >= 0.0 && sinceBeat < 120.0)
+                            ? static_cast<float>(1.0 - sinceBeat / 120.0)
+                            : 0.0f;
+
+    const int count = juce::jmax(1, metro.beatsPerBar.load(std::memory_order_relaxed));
+    const float diameter = 18.0f;
+    const float gap = 8.0f;
+    const float totalW = count * diameter + (count - 1) * gap;
+    float x = static_cast<float>(beatArea.getCentreX()) - totalW * 0.5f;
+    const float y = static_cast<float>(beatArea.getCentreY()) - diameter * 0.5f;
+
+    for (int i = 0; i < count; ++i) {
+        const bool active = running && beat == i;
+        auto colour = active ? juce::Colour(0xffffb84d) : juce::Colour(0xff353b47);
+        if (active && i == 0)
+            colour = juce::Colour(0xffff6b4d);
+        if (active)
+            colour = colour.brighter(0.6f * pulse);
+
+        g.setColour(colour);
+        g.fillEllipse(x, y, diameter, diameter);
+        x += diameter + gap;
+    }
+}
+
+void MainComponent::resized() {
+    auto area = getLocalBounds().reduced(12);
+
+    auto top = area.removeFromTop(48);
+    hamburgerButton.setBounds(top.removeFromRight(44).reduced(0, 8));
+    top.removeFromRight(6);
+    const int sliderWidth = juce::jlimit(90, 340, top.getWidth() - 596);
+    bpmLabel.setBounds(top.removeFromLeft(34));
+
+    auto sliderArea = top.removeFromLeft(sliderWidth);
+    sliderArea.setX(sliderArea.getX() - 10);
+    sliderArea.setWidth(sliderArea.getWidth() + 10);
+    bpmSlider.setBounds(sliderArea.reduced(0, 8));
+
+    top.removeFromLeft(8);
+    metroButton.setBounds(top.removeFromLeft(64).reduced(0, 8));
+    top.removeFromLeft(4);
+    beatArea = top.removeFromLeft(100);
+    top.removeFromLeft(6);
+    startButton.setBounds(top.removeFromLeft(76).reduced(0, 8));
+    top.removeFromLeft(6);
+    patternButton.setBounds(top.removeFromLeft(70).reduced(0, 8));
+    top.removeFromLeft(6);
+    kitButton.setBounds(top.removeFromLeft(54).reduced(0, 8));
+    top.removeFromLeft(6);
+    versionLabel.setBounds(top.removeFromLeft(42));
+    top.removeFromLeft(6);
+    saveButton.setBounds(top.removeFromLeft(54).reduced(0, 8));
+    top.removeFromLeft(6);
+    loadButton.setBounds(top.removeFromLeft(54).reduced(0, 8));
+
+    auto info = area.removeFromTop(20);
+    const int timingWidth = juce::jmin(360, info.getWidth());
+    timingLabel.setBounds(info.removeFromRight(timingWidth));
+    statusLabel.setBounds(info);
+
+    area.removeFromTop(4);
+    graph.setBounds(area);
+    patternEditor.setBounds(getLocalBounds());
+    kitEditor.setBounds(getLocalBounds());
+    optionsDialog.setBounds(getLocalBounds());
+}
+
+void MainComponent::resetSettings() {
+    bpmSlider.setValue(120.0);
+    metro.beatsPerBar.store(drumkick::beatsPerBar, std::memory_order_relaxed);
+    meterButton.setButtonText("4/4");
+    barsMode = true;
+    axisButton.setButtonText("Bars");
+    graph.setVisibleMs(drumkick::defaultVisibleMs);
+    lastSavedZoom = drumkick::defaultVisibleMs;
+    applyKit(drumkick::defaultKit());
+
+    settings.setValue("bpm", 120.0);
+    settings.setValue("meter", drumkick::beatsPerBar);
+    settings.setValue("bars", true);
+    settings.setValue("zoom", drumkick::defaultVisibleMs);
+    settings.removeValue("lanes");
+    settings.saveIfNeeded();
+
+   #if JUCE_ANDROID
+    clearAndroidSavedMidiDevice();
+   #endif
+
+    updateGraphGrid();
+    repaint(beatArea);
+    graph.repaint();
+}
+
+juce::File MainComponent::getSessionsDirectory() const {
+    return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+        .getChildFile("sessions");
+}
+
+void MainComponent::saveSession() {
+    const auto dir = getSessionsDirectory();
+
+    if (! dir.createDirectory()) {
+        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+                                               "Save failed",
+                                               "Could not create sessions folder.",
+                                               "OK", this);
+        return;
+    }
+
+    const auto name = juce::Time::getCurrentTime().formatted("%Y%m%d_%H%M%S") + ".js";
+    const auto file = dir.getChildFile(name);
+    const auto json = graph.serializeSession(static_cast<double>(bpmSlider.getValue()),
+                                             metro.beatsPerBar.load(std::memory_order_relaxed),
+                                             barsMode);
+
+    if (! file.replaceWithText(json)) {
+        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+                                               "Save failed",
+                                               "Could not write " + name,
+                                               "OK", this);
+        return;
+    }
+
+    juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon,
+                                           "Session saved", name, "OK", this);
+}
+
+void MainComponent::showLoadMenu() {
+    const auto dir = getSessionsDirectory();
+    juce::Array<juce::File> files;
+    dir.findChildFiles(files, juce::File::findFiles, false, "*.js");
+
+    if (files.isEmpty()) {
+        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon,
+                                               "Load session",
+                                               "No saved sessions found.",
+                                               "OK", this);
+        return;
+    }
+
+    std::vector<juce::File> sorted;
+
+    for (const auto& file : files)
+        sorted.push_back(file);
+
+    std::sort(sorted.begin(), sorted.end(), [](const juce::File& a, const juce::File& b) {
+        return a.getFileName() > b.getFileName();
+    });
+
+    juce::PopupMenu menu;
+
+    for (size_t i = 0; i < sorted.size(); ++i)
+        menu.addItem(static_cast<int>(i) + 1, sorted[i].getFileName());
+
+    juce::Component::SafePointer<MainComponent> safeThis(this);
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&loadButton),
+                       [safeThis, sorted](int result) {
+                           if (safeThis == nullptr || result <= 0
+                               || result > static_cast<int>(sorted.size()))
+                               return;
+
+                           safeThis->loadSessionFile(sorted[static_cast<size_t>(result - 1)]);
+                       });
+}
+
+void MainComponent::loadSessionFile(const juce::File& file) {
+    const auto text = file.loadFileAsString();
+    double loadedBpm = 120.0;
+    int loadedMeter = 4;
+    bool loadedBars = true;
+
+    if (! graph.isStopped())
+        graph.setStopped(true);
+
+    if (! graph.loadSession(text, loadedBpm, loadedMeter, loadedBars)) {
+        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+                                               "Load failed",
+                                               "Could not read " + file.getFileName(),
+                                               "OK", this);
+        return;
+    }
+
+    bpmSlider.setValue(juce::jlimit(40.0, 240.0, loadedBpm));
+    metro.beatsPerBar.store(loadedMeter == 3 ? 3 : 4, std::memory_order_relaxed);
+    meterButton.setButtonText(loadedMeter == 3 ? "3/4" : "4/4");
+    barsMode = loadedBars;
+    axisButton.setButtonText(barsMode ? "Bars" : "Secs");
+
+    settings.setValue("bpm", bpmSlider.getValue());
+    settings.setValue("meter", metro.beatsPerBar.load(std::memory_order_relaxed));
+    settings.setValue("bars", barsMode);
+    settings.saveIfNeeded();
+
+    updateGraphGrid();
+    repaint(beatArea);
+    graph.repaint();
+    updateStartButton();
+}
+
+void MainComponent::updateGraphGrid() {
+    const double bpm = juce::jlimit(20.0, 400.0, static_cast<double>(bpmSlider.getValue()));
+    const double beatMs = 60000.0 / bpm;
+    const int beatCount = metro.beatsPerBar.load(std::memory_order_relaxed);
+    graph.setGrid(gridOriginMs, beatMs, beatCount, barsMode);
+    patternEditor.setGrid(beatMs, beatCount);
+}
+
+void MainComponent::showPatternEditor(bool shouldShow) {
+    const bool mainVisible = ! shouldShow;
+
+    if (shouldShow && optionsDialog.isVisible())
+        optionsDialog.close();
+
+    kitEditor.cancelLearning();
+    kitEditor.setVisible(false);
+    patternEditor.setKit(drumkick::enabledKit(kit));
+    patternEditor.setBounds(getLocalBounds());
+    patternEditor.setVisible(shouldShow);
+    graph.setPatternOverlay(patternEditor.getHits());
+    versionLabel.setVisible(mainVisible);
+    bpmLabel.setVisible(mainVisible);
+    bpmSlider.setVisible(mainVisible);
+    metroButton.setVisible(mainVisible);
+    startButton.setVisible(mainVisible);
+    hamburgerButton.setVisible(mainVisible);
+    saveButton.setVisible(mainVisible);
+    loadButton.setVisible(mainVisible);
+    patternButton.setVisible(mainVisible);
+    kitButton.setVisible(mainVisible);
+    statusLabel.setVisible(mainVisible);
+    timingLabel.setVisible(mainVisible);
+    graph.setVisible(mainVisible);
+
+    if (shouldShow)
+        patternEditor.toFront(true);
+}
+
+void MainComponent::showKitEditor(bool shouldShow) {
+    const bool mainVisible = ! shouldShow;
+
+    if (shouldShow && optionsDialog.isVisible())
+        optionsDialog.close();
+
+    patternEditor.setVisible(false);
+    kitEditor.setKit(kit);
+    kitEditor.setBounds(getLocalBounds());
+    kitEditor.setVisible(shouldShow);
+    versionLabel.setVisible(mainVisible);
+    bpmLabel.setVisible(mainVisible);
+    bpmSlider.setVisible(mainVisible);
+    metroButton.setVisible(mainVisible);
+    startButton.setVisible(mainVisible);
+    hamburgerButton.setVisible(mainVisible);
+    saveButton.setVisible(mainVisible);
+    loadButton.setVisible(mainVisible);
+    patternButton.setVisible(mainVisible);
+    kitButton.setVisible(mainVisible);
+    statusLabel.setVisible(mainVisible);
+    timingLabel.setVisible(mainVisible);
+    graph.setVisible(mainVisible);
+
+    if (shouldShow)
+        kitEditor.toFront(true);
+    else
+        kitEditor.cancelLearning();
+}

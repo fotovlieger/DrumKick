@@ -1,0 +1,116 @@
+// Main application component declaration: controls, graph, MIDI and audio.
+#pragma once
+
+#include <juce_audio_utils/juce_audio_utils.h>
+
+#include <atomic>
+#include <memory>
+#include <vector>
+
+#include "DrumLogic.h"
+#include "HitGraph.h"
+#include "KitEditor.h"
+#include "MidiBridge.h"
+#include "PatternEditor.h"
+#include "SettingsStore.h"
+#include "UiComponents.h"
+
+struct MetroState {
+    std::atomic<float> bpm { 120.0f };
+    std::atomic<bool> running { false };
+    std::atomic<int> beat { -1 };
+    std::atomic<double> lastBeatMs { 0.0 };
+    std::atomic<double> beatPeriodMs { 500.0 };
+    std::atomic<double> outputLatencyMs { 0.0 };
+    std::atomic<double> runStartMs { 0.0 };
+    std::atomic<int> beatsPerBar { drumkick::beatsPerBar };
+};
+
+class MainComponent : public juce::AudioAppComponent,
+                      public juce::MidiInputCallback,
+                      private juce::Timer
+{
+public:
+    MainComponent();
+    ~MainComponent() override;
+
+    void paint(juce::Graphics& g) override;
+    void resized() override;
+
+    void prepareToPlay(int, double sampleRate) override;
+    void releaseResources() override;
+    void getNextAudioBlock(const juce::AudioSourceChannelInfo& info) override;
+
+    void handleIncomingMidiMessage(juce::MidiInput*, const juce::MidiMessage& message) override;
+
+private:
+    struct OpenMidiInput {
+        juce::String identifier;
+        juce::String name;
+        std::unique_ptr<juce::MidiInput> input;
+    };
+
+    void drainPendingMidiHits();
+    void handleIncomingNote(int note, double hitMs);
+    void applyKit(std::vector<drumkick::KitDrum> newKit);
+    void recordHit(int note, double hitMs);
+    void resetClick();
+    void updateStartButton();
+    void setMetronomeRunning(bool shouldRun);
+    void toggleMetronome();
+    void handleStoppedChanged(bool stoppedNow);
+    void refreshMidiInputs();
+    void timerCallback() override;
+    void resetSettings();
+    juce::File getSessionsDirectory() const;
+    void saveSession();
+    void showLoadMenu();
+    void loadSessionFile(const juce::File& file);
+    void updateGraphGrid();
+    void showPatternEditor(bool shouldShow);
+    void showKitEditor(bool shouldShow);
+
+    SettingsStore settings;
+    HitGraph graph;
+    juce::Label versionLabel;
+    juce::Label bpmLabel;
+    juce::Slider bpmSlider;
+    MetronomeButton metroButton;
+    HamburgerButton hamburgerButton;
+    juce::TextButton startButton;
+    juce::TextButton meterButton;
+    juce::TextButton axisButton;
+    juce::TextButton resetButton;
+    OptionsDialog optionsDialog { meterButton, axisButton, resetButton };
+    juce::TextButton saveButton;
+    juce::TextButton loadButton;
+    juce::TextButton patternButton;
+    juce::TextButton kitButton;
+    PatternEditor patternEditor { settings };
+    KitEditor kitEditor { settings };
+    juce::Label statusLabel;
+    juce::Label timingLabel;
+    juce::Rectangle<int> beatArea;
+    int midiRefreshCountdown = 30;
+
+    double gridOriginMs = 0.0;
+    double lastRunStartSeen = 0.0;
+    double lastSavedZoom = drumkick::defaultVisibleMs;
+    std::vector<drumkick::KitDrum> kit;
+    bool barsMode = true;
+    bool metronomeWasRunningBeforeStop = false;
+
+    MetroState metro;
+    std::atomic<bool> restartFlag { true };
+    drumkick::BeatScheduler scheduler;
+
+    juce::SpinLock timingLock;
+    drumkick::TimingStats timing;
+
+    float clickPhase = 0.0f;
+    float clickFreq = 1100.0f;
+    int clickSamplesLeft = 0;
+    int clickSamplesTotal = 1;
+
+    std::vector<OpenMidiInput> midiInputs;
+};

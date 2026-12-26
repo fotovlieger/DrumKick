@@ -1,0 +1,212 @@
+// Shared UI widgets, drum colour mapping and graph geometry helpers.
+#pragma once
+
+#include <juce_audio_utils/juce_audio_utils.h>
+
+inline juce::Colour noteColour(int note) {
+    if (note == 35 || note == 36) return juce::Colour(0xffff4d4d);        // kick
+    if (note == 23 || note == 37 || note == 38 || note == 39 || note == 40)
+        return juce::Colour(0xffff9e2e);                                  // snare
+    if (note == 22 || note == 26 || note == 42 || note == 44 || note == 46)
+        return juce::Colour(0xffffe04d);                                  // hi-hat
+    if (note == 41 || note == 43 || note == 45 || note == 47 || note == 48
+        || note == 50 || note == 58)
+        return juce::Colour(0xff4db8ff);                                  // toms
+    if (note == 49 || note == 51 || note == 52 || note == 53 || note == 54
+        || note == 55 || note == 56 || note == 57 || note == 59)
+        return juce::Colour(0xffb07dff);                                  // cymbals
+    return juce::Colour(0xffa0a6b0);
+}
+
+class MetronomeButton : public juce::Button {
+public:
+    MetronomeButton() : juce::Button("Metronome") {}
+
+    void paintButton(juce::Graphics& g, bool shouldDrawButtonAsHighlighted,
+                     bool shouldDrawButtonAsDown) override {
+        const auto bounds = getLocalBounds().toFloat().reduced(0.0f, 2.0f);
+        const bool active = getToggleState();
+        auto background = active ? juce::Colour(0xff2e4a6b) : juce::Colour(0xff242832);
+
+        if (shouldDrawButtonAsDown)
+            background = background.brighter(0.15f);
+        else if (shouldDrawButtonAsHighlighted)
+            background = background.brighter(0.08f);
+
+        g.setColour(background);
+        g.fillRoundedRectangle(bounds, 4.0f);
+        g.setColour(active ? juce::Colour(0xff6fb6ff) : juce::Colour(0xff8b93a3));
+        g.drawRoundedRectangle(bounds, 4.0f, 1.2f);
+
+        const float cx = bounds.getCentreX();
+        const float cy = bounds.getCentreY();
+        const float bodyW = juce::jmin(bounds.getWidth() * 0.42f, bounds.getHeight() * 0.5f);
+        const float bodyH = bounds.getHeight() * 0.62f;
+        const auto iconColour = active ? juce::Colour(0xffffffff) : juce::Colour(0xffc3c9d4);
+        g.setColour(iconColour);
+
+        juce::Path body;
+        body.startNewSubPath(cx - bodyW * 0.62f, cy + bodyH * 0.5f);
+        body.lineTo(cx - bodyW * 0.26f, cy - bodyH * 0.5f);
+        body.lineTo(cx + bodyW * 0.26f, cy - bodyH * 0.5f);
+        body.lineTo(cx + bodyW * 0.62f, cy + bodyH * 0.5f);
+        body.closeSubPath();
+        g.strokePath(body, juce::PathStrokeType(1.6f, juce::PathStrokeType::curved,
+                                                juce::PathStrokeType::rounded));
+
+        const float topX = cx;
+        const float topY = cy - bodyH * 0.42f;
+        const float swing = bodyW * 0.35f;
+        const float bottomY = cy + bodyH * 0.22f;
+        g.drawLine(topX, topY, topX + swing, bottomY, 1.6f);
+
+        const float weightT = 0.62f;
+        const float wx = topX + swing * weightT;
+        const float wy = topY + (bottomY - topY) * weightT;
+        g.fillEllipse(wx - 2.8f, wy - 2.8f, 5.6f, 5.6f);
+
+        g.drawLine(cx - bodyW * 0.75f, cy + bodyH * 0.5f,
+                   cx + bodyW * 0.75f, cy + bodyH * 0.5f, 1.6f);
+    }
+};
+
+class HamburgerButton : public juce::Button {
+public:
+    HamburgerButton() : juce::Button("Options") {}
+
+    void paintButton(juce::Graphics& g, bool shouldDrawButtonAsHighlighted,
+                     bool shouldDrawButtonAsDown) override {
+        const auto bounds = getLocalBounds().toFloat().reduced(0.0f, 2.0f);
+        auto background = juce::Colour(0xff242832);
+
+        if (shouldDrawButtonAsDown)
+            background = background.brighter(0.15f);
+        else if (shouldDrawButtonAsHighlighted)
+            background = background.brighter(0.08f);
+
+        g.setColour(background);
+        g.fillRoundedRectangle(bounds, 4.0f);
+        g.setColour(juce::Colour(0xff8b93a3));
+        g.drawRoundedRectangle(bounds, 4.0f, 1.2f);
+
+        const float cx = bounds.getCentreX();
+        const float cy = bounds.getCentreY();
+        const float halfW = juce::jmin(bounds.getWidth() * 0.30f, 9.0f);
+        const float gap = juce::jmax(3.0f, bounds.getHeight() * 0.14f);
+        g.setColour(juce::Colour(0xffc3c9d4));
+
+        for (int i = -1; i <= 1; ++i) {
+            const float y = cy + static_cast<float>(i) * gap;
+            g.drawLine(cx - halfW, y, cx + halfW, y, 1.8f);
+        }
+    }
+};
+
+class OptionsDialog : public juce::Component {
+public:
+    OptionsDialog(juce::TextButton& meter, juce::TextButton& axis, juce::TextButton& reset)
+        : meterButton(meter), axisButton(axis), resetButton(reset) {
+        addAndMakeVisible(meterButton);
+        addAndMakeVisible(axisButton);
+        addAndMakeVisible(resetButton);
+        closeButton.setButtonText("Close");
+        closeButton.onClick = [this] { close(); };
+        addAndMakeVisible(closeButton);
+    }
+
+    void open(juce::Component& owner) {
+        setBounds(owner.getLocalBounds());
+        setVisible(true);
+        toFront(true);
+        juce::Component::SafePointer<OptionsDialog> safeThis(this);
+        enterModalState(true,
+                        juce::ModalCallbackFunction::create([safeThis](int) {
+                            if (safeThis != nullptr)
+                                safeThis->setVisible(false);
+                        }),
+                        false);
+    }
+
+    void close() {
+        exitModalState(0);
+        setVisible(false);
+    }
+
+    void paint(juce::Graphics& g) override {
+        g.fillAll(juce::Colours::black.withAlpha(0.55f));
+        g.setColour(juce::Colour(0xff1f232b));
+        g.fillRoundedRectangle(panel.toFloat(), 8.0f);
+        g.setColour(juce::Colour(0xff3c4454));
+        g.drawRoundedRectangle(panel.toFloat().reduced(0.5f), 8.0f, 1.0f);
+        g.setColour(juce::Colour(0xffe6eaf0));
+        g.setFont(17.0f);
+        g.drawText("Options", titleArea, juce::Justification::centredLeft);
+    }
+
+    void resized() override {
+        const int panelWidth = juce::jmin(juce::jmax(240, getWidth() - 40), 360);
+        panel = getLocalBounds().withSizeKeepingCentre(panelWidth, 264);
+        auto area = panel.reduced(18);
+        titleArea = area.removeFromTop(28);
+        area.removeFromTop(8);
+
+        const auto place = [&area](juce::Component& component) {
+            component.setBounds(area.removeFromTop(40).reduced(0, 2));
+            area.removeFromTop(8);
+        };
+
+        place(meterButton);
+        place(axisButton);
+        place(resetButton);
+        place(closeButton);
+    }
+
+    void mouseDown(const juce::MouseEvent& e) override {
+        if (! panel.contains(e.getPosition()))
+            close();
+    }
+
+private:
+    juce::TextButton& meterButton;
+    juce::TextButton& axisButton;
+    juce::TextButton& resetButton;
+    juce::TextButton closeButton;
+    juce::Rectangle<int> panel;
+    juce::Rectangle<int> titleArea;
+};
+
+inline float maxLaneHeightPx() {
+    if (auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()) {
+        const double dpi = display->dpi > 0.0 ? display->dpi : 96.0;
+        const double scale = display->scale > 0.0 ? display->scale : 1.0;
+        return static_cast<float>(8.0 * 0.7 * dpi / 25.4 / scale);
+    }
+
+    return 48.0f;
+}
+
+inline juce::Rectangle<float> graphGeometryFor(const juce::Rectangle<int>& graphBounds) {
+    constexpr float labelWidth = 118.0f;
+    constexpr float topPad = 12.0f;
+    constexpr float bottomPad = 38.0f;
+
+    const float x = static_cast<float>(graphBounds.getX()) + labelWidth + 8.0f;
+    const float w = juce::jmax(10.0f, static_cast<float>(graphBounds.getWidth()) - labelWidth - 8.0f - 12.0f);
+    const float h = juce::jmax(10.0f, static_cast<float>(graphBounds.getHeight()) - topPad - bottomPad);
+    return { x, static_cast<float>(graphBounds.getY()) + topPad, w, h };
+}
+
+inline float graphRowHeightFor(float graphHeight, int laneCount) {
+    if (laneCount <= 0)
+        return 0.0f;
+
+    return juce::jmin(graphHeight / static_cast<float>(laneCount), maxLaneHeightPx());
+}
+
+inline float graphAxisYFor(float graphTop, float graphH, float rowH, int laneCount) {
+    if (laneCount <= 0)
+        return graphTop + graphH;
+
+    const float lanesBottom = graphTop + rowH * static_cast<float>(laneCount);
+    return juce::jmin(lanesBottom + 16.0f, graphTop + graphH);
+}

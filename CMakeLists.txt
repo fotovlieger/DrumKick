@@ -18,13 +18,23 @@ juce_add_gui_app(DrumKick
     COMPANY_NAME "DrumKick"
 )
 
-target_sources(DrumKick PRIVATE Source/Main.cpp)
+target_sources(DrumKick PRIVATE
+    Source/Main.cpp
+    Source/HitGraph.cpp
+    Source/HitGraphPaint.cpp
+    Source/KitEditor.cpp
+    Source/KitList.cpp
+    Source/MainComponent.cpp
+    Source/MainComponentAudio.cpp
+    Source/MainComponentMidi.cpp
+    Source/MidiBridge.cpp
+)
 
 target_compile_definitions(DrumKick PRIVATE
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:DrumKick,JUCE_PRODUCT_NAME>"
-    JUCE_APPLICATION_VERSION_STRING="0.1.19"
+    JUCE_APPLICATION_VERSION_STRING="0.1.20"
 )
 
 target_link_libraries(DrumKick PRIVATE

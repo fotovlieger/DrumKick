@@ -1,3 +1,4 @@
+// Shared drum logic, kit metadata, and MIDI timing helpers.
 #pragma once
 
 #include <algorithm>

@@ -49,6 +49,14 @@ set_source_files_properties("${ANDROID_NDK}/sources/android/cpufeatures/cpu-feat
 
 add_library(juce_jni SHARED
     "${CMAKE_CURRENT_SOURCE_DIR}/../../Source/Main.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../Source/HitGraph.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../Source/HitGraphPaint.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../Source/KitEditor.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../Source/KitList.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../Source/MainComponent.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../Source/MainComponentAudio.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../Source/MainComponentMidi.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../Source/MidiBridge.cpp"
     ${JUCE_SOURCES}
 )
 
@@ -61,7 +69,7 @@ target_compile_definitions(juce_jni PRIVATE
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_APPLICATION_NAME_STRING="DrumKick"
-    JUCE_APPLICATION_VERSION_STRING="0.1.19"
+    JUCE_APPLICATION_VERSION_STRING="0.1.20"
     JUCE_DISABLE_JUCE_VERSION_PRINTING=1
     ${JUCE_MODULE_DEFS}
 )

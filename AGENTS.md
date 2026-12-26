@@ -10,3 +10,11 @@
 ## Build
 
 - Only build the debug APK (`./gradlew assembleDebug`); do not build the release APK unless explicitly asked.
+- Bump the version string shown on screen (`JUCE_APPLICATION_VERSION_STRING` in `CMakeLists.txt`, `Source/Main.cpp` fallback, and `android/app/CMakeLists.txt`, plus `versionCode` and `versionName` in `android/app/build.gradle`) on every modified build.
+- After building a new version, install it on the tablet and start the app on the target.
+
+## Tablet (wireless ADB)
+
+- IP: `192.168.0.5`
+- Connect port: `33541`
+- Pairing: port `43831`, code `012184`

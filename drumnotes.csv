@@ -1,0 +1,48 @@
+midi_note,name,key,standard
+35,Acoustic Bass Drum or Low Bass Drum,B1,GM1
+36,Electric Bass Drum or High Bass Drum,C2,GM1
+37,Side Stick,C#2,GM1
+38,Acoustic Snare,D2,GM1
+39,Hand Clap,Eb2,GM1
+40,Electric Snare or Rimshot,E2,GM1
+41,Low Floor Tom,F2,GM1
+42,Closed Hi-hat,F#2,GM1
+43,High Floor Tom,G2,GM1
+44,Pedal Hi-hat,Ab2,GM1
+45,Low Tom,A2,GM1
+46,Open Hi-hat,Bb2,GM1
+47,Low-Mid Tom,B2,GM1
+48,High-Mid Tom,C3,GM1
+49,Crash Cymbal 1,C#3,GM1
+50,High Tom,D3,GM1
+51,Ride Cymbal 1,Eb3,GM1
+52,Chinese Cymbal,E3,GM1
+53,Ride Bell,F3,GM1
+54,Tambourine,F#3,GM1
+55,Splash Cymbal,G3,GM1
+56,Cowbell,Ab3,GM1
+57,Crash Cymbal 2,A3,GM1
+58,Vibraslap,Bb3,GM1
+59,Ride Cymbal 2,B3,GM1
+60,High Bongo,C4,GM1
+61,Low Bongo,C#4,GM1
+62,Mute High Conga,D4,GM1
+63,Open High Conga,Eb4,GM1
+64,Low Conga,E4,GM1
+65,High Timbale,F4,GM1
+66,Low Timbale,F#4,GM1
+67,High Agogô,G4,GM1
+68,Low Agogô,Ab4,GM1
+69,Cabasa,A4,GM1
+70,Maracas,Bb4,GM1
+71,Short Whistle,B4,GM1
+72,Long Whistle,C5,GM1
+73,Short Güiro,C#5,GM1
+74,Long Güiro,D5,GM1
+75,Claves,Eb5,GM1
+76,High Woodblock,E5,GM1
+77,Low Woodblock,F5,GM1
+78,Mute Cuíca,F#5,GM1
+79,Open Cuíca,G5,GM1
+80,Mute Triangle,Ab5,GM1
+81,Open Triangle,A5,GM1

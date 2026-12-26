@@ -68,10 +68,19 @@ int main() {
     }
     assert(std::abs(zoomViewEndMs(10000.0, 5000.0, 2500.0, 10000.0) - 10000.0) < 1e-9);
 
-    assert(std::abs(clampViewEndMs(50000.0, 5000.0, 200000.0) - 85000.0) < 1e-9);
-    assert(std::abs(clampViewEndMs(300000.0, 5000.0, 200000.0) - 200000.0) < 1e-9);
-    assert(std::abs(clampViewEndMs(120000.0, 5000.0, 200000.0) - 120000.0) < 1e-9);
-    assert(std::abs(clampViewEndMs(0.0, bufferMs, 200000.0) - 200000.0) < 1e-9);
+    assert(std::abs(clampViewEndMs(50000.0, 5000.0, 200000.0, 0.0) - 85000.0) < 1e-9);
+    assert(std::abs(clampViewEndMs(300000.0, 5000.0, 200000.0, 0.0) - 200000.0) < 1e-9);
+    assert(std::abs(clampViewEndMs(120000.0, 5000.0, 200000.0, 0.0) - 120000.0) < 1e-9);
+    assert(std::abs(clampViewEndMs(0.0, bufferMs, 200000.0, 0.0) - 200000.0) < 1e-9);
+    assert(std::abs(clampViewEndMs(0.0, 5000.0, 200000.0, 140000.0) - 140000.0) < 1e-9);
+    assert(std::abs(clampViewEndMs(150000.0, 5000.0, 200000.0, 140000.0) - 150000.0) < 1e-9);
+    assert(std::abs(clampViewEndMs(0.0, 5000.0, 10000.0, 20000.0) - 10000.0) < 1e-9);
+
+    // Marker snapping to the nearest 1/16 within the click tolerance.
+    assert(std::abs(snapToSixteenthMs(1100.0, 1000.0, 500.0, 30.0) - 1125.0) < 1e-9);
+    assert(std::abs(snapToSixteenthMs(1120.0, 1000.0, 500.0, 10.0) - 1125.0) < 1e-9);
+    assert(std::abs(snapToSixteenthMs(1150.0, 1000.0, 500.0, 10.0) - 1150.0) < 1e-9);
+    assert(std::abs(snapToSixteenthMs(1000.0, 1000.0, 500.0, 0.0) - 1000.0) < 1e-9);
 
     assert(niceTickMs(5000.0) == 1000.0);
     assert(niceTickMs(120000.0) == 15000.0);
@@ -136,6 +145,28 @@ int main() {
     assert(patternStepAtTimeMs(0.0, 0.0, 500.0) == 0);
     assert(patternStepAtTimeMs(-100.0, 0.0, 500.0) == 0);
     assert(patternStepAtTimeMs(99999.0, 0.0, 500.0) == 800);
+
+    // MIDI hit queue preserves receipt timestamps and drops oldest entries when full.
+    {
+        MidiHitQueue queue;
+        queue.push(36, 1000.5);
+        queue.push(200, 1500.0);
+        queue.push(38, 1100.25);
+        const auto hits = queue.takeAll();
+        assert(hits.size() == 2);
+        assert(hits[0].note == 36 && std::abs(hits[0].timeMs - 1000.5) < 1e-9);
+        assert(hits[1].note == 38 && std::abs(hits[1].timeMs - 1100.25) < 1e-9);
+        assert(queue.takeAll().empty());
+
+        for (int i = 0; i < midiHitQueueCapacity + 5; ++i)
+            queue.push(i % 128, static_cast<double>(i));
+
+        const auto wrapped = queue.takeAll();
+        assert(static_cast<int>(wrapped.size()) == midiHitQueueCapacity);
+        assert(wrapped.front().note == 5 && std::abs(wrapped.front().timeMs - 5.0) < 1e-9);
+        assert(wrapped.back().note == (midiHitQueueCapacity + 4) % 128);
+        assert(std::abs(wrapped.back().timeMs - static_cast<double>(midiHitQueueCapacity + 4)) < 1e-9);
+    }
 
     // Interval formatting: always numeric with three decimals.
     assert(formatSecondsInterval(500.0) == "0.500");
@@ -204,13 +235,13 @@ int main() {
     {
         const auto kit = defaultKit();
         assert(kit.size() == 10);
-        assert(kitDrumName(kit.front()) == "Kick");
-        assert(serializeKit(kit) == "kick:36:1,snare.head:38:1,hihat.closed.bow:42:1,hihat.open.bow:46:1,hihat.pedal:44:1,tom.high:50:1,tom.low:45:1,tom.floor:43:1,crash1.bow:49:1,ride.bow:51:1");
+        assert(kitDrumName(kit.front()) == "Ride Bow");
+        assert(serializeKit(kit) == "ride.bow:51:1,hihat.open.bow:46:1,crash1.bow:49:1,hihat.pedal:44:1,tom.high:50:1,tom.low:45:1,tom.floor:43:1,hihat.closed.bow:42:1,snare.head:38:1,kick:36:1");
 
         std::vector<KitDrum> parsed;
         assert(parseKit(serializeKit(kit), parsed));
         assert(parsed.size() == kit.size());
-        assert(parsed[1].id == "snare.head" && parsed[1].note == 38 && parsed[1].enabled);
+        assert(parsed[1].id == "hihat.open.bow" && parsed[1].note == 46 && parsed[1].enabled);
 
         assert(parseKit("", parsed) && parsed.empty());
         assert(parseKit("kick:36,snare.head:38,kick:40,snare.rim:36,junk,bogus:999", parsed));
@@ -231,7 +262,7 @@ int main() {
         assert(toggledParsed == toggledKit);
         const auto visible = enabledKit(toggledKit);
         assert(visible.size() == kit.size() - 2);
-        assert(visible.front().id == "snare.head");
+        assert(visible.front().id == "hihat.open.bow");
 
         const auto migrated = kitFromLanes({ 36, 60, 38, 36 });
         assert(migrated.size() == 3);
@@ -273,18 +304,18 @@ int main() {
         kit[2].enabled = false;
         const int last = static_cast<int>(kit.size()) - 1;
         moveKitDrum(kit, 0, last);
-        assert(kit.front().id == "snare.head");
-        assert(kit.back().id == "kick" && kit.back().note == 36);
-        assert(kit[1].id == "hihat.closed.bow" && ! kit[1].enabled);
+        assert(kit.front().id == "hihat.open.bow");
+        assert(kit.back().id == "ride.bow" && kit.back().note == 51);
+        assert(kit[1].id == "crash1.bow" && ! kit[1].enabled);
         moveKitDrum(kit, last, 1);
-        assert(kit[1].id == "kick");
+        assert(kit[1].id == "ride.bow");
         const auto unchanged = kit;
         moveKitDrum(kit, -1, 2);
         moveKitDrum(kit, 0, 99);
         assert(kit == unchanged);
         assert(kitHasNote(kit, 38));
-        assert(kitHasNote(kit, 38, 0) == false);
-        assert(kitHasNote(kit, 38, 1) == true);
+        assert(kitHasNote(kit, 38, 8) == false);
+        assert(kitHasNote(kit, 38, 0) == true);
     }
 
     std::cout << "DrumKick logic tests passed\n";

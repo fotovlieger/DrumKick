@@ -16,7 +16,7 @@
 #endif
 
 #ifndef JUCE_APPLICATION_VERSION_STRING
- #define JUCE_APPLICATION_VERSION_STRING "0.1.15"
+ #define JUCE_APPLICATION_VERSION_STRING "0.1.19"
 #endif
 
 namespace {
@@ -87,6 +87,111 @@ namespace {
         }
     };
 
+    class HamburgerButton : public juce::Button {
+    public:
+        HamburgerButton() : juce::Button("Options") {}
+
+        void paintButton(juce::Graphics& g, bool shouldDrawButtonAsHighlighted,
+                         bool shouldDrawButtonAsDown) override {
+            const auto bounds = getLocalBounds().toFloat().reduced(0.0f, 2.0f);
+            auto background = juce::Colour(0xff242832);
+
+            if (shouldDrawButtonAsDown)
+                background = background.brighter(0.15f);
+            else if (shouldDrawButtonAsHighlighted)
+                background = background.brighter(0.08f);
+
+            g.setColour(background);
+            g.fillRoundedRectangle(bounds, 4.0f);
+            g.setColour(juce::Colour(0xff8b93a3));
+            g.drawRoundedRectangle(bounds, 4.0f, 1.2f);
+
+            const float cx = bounds.getCentreX();
+            const float cy = bounds.getCentreY();
+            const float halfW = juce::jmin(bounds.getWidth() * 0.30f, 9.0f);
+            const float gap = juce::jmax(3.0f, bounds.getHeight() * 0.14f);
+            g.setColour(juce::Colour(0xffc3c9d4));
+
+            for (int i = -1; i <= 1; ++i) {
+                const float y = cy + static_cast<float>(i) * gap;
+                g.drawLine(cx - halfW, y, cx + halfW, y, 1.8f);
+            }
+        }
+    };
+
+    class OptionsDialog : public juce::Component {
+    public:
+        OptionsDialog(juce::TextButton& meter, juce::TextButton& axis, juce::TextButton& reset)
+            : meterButton(meter), axisButton(axis), resetButton(reset) {
+            addAndMakeVisible(meterButton);
+            addAndMakeVisible(axisButton);
+            addAndMakeVisible(resetButton);
+            closeButton.setButtonText("Close");
+            closeButton.onClick = [this] { close(); };
+            addAndMakeVisible(closeButton);
+        }
+
+        void open(juce::Component& owner) {
+            setBounds(owner.getLocalBounds());
+            setVisible(true);
+            toFront(true);
+            juce::Component::SafePointer<OptionsDialog> safeThis(this);
+            enterModalState(true,
+                            juce::ModalCallbackFunction::create([safeThis](int) {
+                                if (safeThis != nullptr)
+                                    safeThis->setVisible(false);
+                            }),
+                            false);
+        }
+
+        void close() {
+            exitModalState(0);
+            setVisible(false);
+        }
+
+        void paint(juce::Graphics& g) override {
+            g.fillAll(juce::Colours::black.withAlpha(0.55f));
+            g.setColour(juce::Colour(0xff1f232b));
+            g.fillRoundedRectangle(panel.toFloat(), 8.0f);
+            g.setColour(juce::Colour(0xff3c4454));
+            g.drawRoundedRectangle(panel.toFloat().reduced(0.5f), 8.0f, 1.0f);
+            g.setColour(juce::Colour(0xffe6eaf0));
+            g.setFont(17.0f);
+            g.drawText("Options", titleArea, juce::Justification::centredLeft);
+        }
+
+        void resized() override {
+            const int panelWidth = juce::jmin(juce::jmax(240, getWidth() - 40), 360);
+            panel = getLocalBounds().withSizeKeepingCentre(panelWidth, 264);
+            auto area = panel.reduced(18);
+            titleArea = area.removeFromTop(28);
+            area.removeFromTop(8);
+
+            const auto place = [&area](juce::Component& component) {
+                component.setBounds(area.removeFromTop(40).reduced(0, 2));
+                area.removeFromTop(8);
+            };
+
+            place(meterButton);
+            place(axisButton);
+            place(resetButton);
+            place(closeButton);
+        }
+
+        void mouseDown(const juce::MouseEvent& e) override {
+            if (! panel.contains(e.getPosition()))
+                close();
+        }
+
+    private:
+        juce::TextButton& meterButton;
+        juce::TextButton& axisButton;
+        juce::TextButton& resetButton;
+        juce::TextButton closeButton;
+        juce::Rectangle<int> panel;
+        juce::Rectangle<int> titleArea;
+    };
+
     float maxLaneHeightPx() {
         if (auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()) {
             const double dpi = display->dpi > 0.0 ? display->dpi : 96.0;
@@ -123,7 +228,7 @@ namespace {
         return juce::jmin(lanesBottom + 16.0f, graphTop + graphH);
     }
 
-    juce::PropertiesFile::Options makeSettingsOptions() {
+    juce::PropertiesFile::Options makeLegacySettingsOptions() {
         juce::PropertiesFile::Options options;
         options.applicationName = "DrumKick";
         options.filenameSuffix = ".settings";
@@ -132,6 +237,151 @@ namespace {
         options.millisecondsBeforeSaving = 300;
         return options;
     }
+
+    class SettingsStore {
+    public:
+        SettingsStore() {
+            folder = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+                         .getChildFile("DrumKick");
+            file = folder.getChildFile("settings.js");
+            legacyFile = folder.getChildFile("DrumKick.settings");
+            data = new juce::DynamicObject();
+            load();
+        }
+
+        ~SettingsStore() {
+            saveIfNeeded();
+        }
+
+        bool containsKey(const juce::String& key) const {
+            return data->hasProperty(juce::Identifier(key));
+        }
+
+        juce::String getValue(const juce::String& key, const juce::String& fallback = {}) const {
+            const auto id = juce::Identifier(key);
+
+            if (! data->hasProperty(id))
+                return fallback;
+
+            return data->getProperty(id).toString();
+        }
+
+        double getDoubleValue(const juce::String& key, double fallback = 0.0) const {
+            const auto id = juce::Identifier(key);
+
+            if (! data->hasProperty(id))
+                return fallback;
+
+            const auto value = data->getProperty(id);
+
+            if (value.isDouble() || value.isInt() || value.isInt64() || value.isBool())
+                return static_cast<double>(value);
+
+            return value.toString().getDoubleValue();
+        }
+
+        int getIntValue(const juce::String& key, int fallback = 0) const {
+            const auto id = juce::Identifier(key);
+
+            if (! data->hasProperty(id))
+                return fallback;
+
+            const auto value = data->getProperty(id);
+
+            if (value.isDouble() || value.isInt() || value.isInt64() || value.isBool())
+                return static_cast<int>(value);
+
+            return value.toString().getIntValue();
+        }
+
+        bool getBoolValue(const juce::String& key, bool fallback = false) const {
+            const auto id = juce::Identifier(key);
+
+            if (! data->hasProperty(id))
+                return fallback;
+
+            const auto value = data->getProperty(id);
+
+            if (value.isBool())
+                return static_cast<bool>(value);
+
+            if (value.isDouble() || value.isInt() || value.isInt64())
+                return static_cast<double>(value) != 0.0;
+
+            const auto text = value.toString().trim().toLowerCase();
+            return text == "1" || text == "true" || text == "yes";
+        }
+
+        void setValue(const juce::String& key, const juce::var& value) {
+            data->setProperty(juce::Identifier(key), value);
+            dirty = true;
+        }
+
+        void removeValue(const juce::String& key) {
+            const auto id = juce::Identifier(key);
+
+            if (! data->hasProperty(id))
+                return;
+
+            data->removeProperty(id);
+            dirty = true;
+        }
+
+        void saveIfNeeded() {
+            if (! dirty)
+                return;
+
+            folder.createDirectory();
+
+            if (file.replaceWithText(juce::JSON::toString(juce::var(data.get()), true)))
+                dirty = false;
+        }
+
+    private:
+        void load() {
+            if (file.existsAsFile()) {
+                const auto parsed = juce::JSON::parse(file.loadFileAsString());
+
+                if (auto* object = parsed.getDynamicObject())
+                    data = juce::DynamicObject::Ptr(object);
+
+                return;
+            }
+
+            if (legacyFile.existsAsFile())
+                migrateLegacy();
+        }
+
+        void migrateLegacy() {
+            {
+                juce::PropertiesFile legacy(makeLegacySettingsOptions());
+                const auto& properties = legacy.getAllProperties();
+
+                for (int i = 0; i < properties.size(); ++i) {
+                    const auto key = properties.getAllKeys()[i];
+                    const auto value = properties.getAllValues()[i];
+
+                    if (key == "bpm" || key == "zoom")
+                        setValue(key, value.getDoubleValue());
+                    else if (key == "meter")
+                        setValue(key, value.getIntValue());
+                    else if (key == "bars")
+                        setValue(key, value == "1" || value.toLowerCase() == "true");
+                    else
+                        setValue(key, value);
+                }
+            }
+
+            saveIfNeeded();
+            legacyFile.deleteFile();
+        }
+
+        juce::File folder;
+        juce::File file;
+        juce::File legacyFile;
+        juce::DynamicObject::Ptr data;
+        bool dirty = false;
+    };
 }
 
 struct TimelineGridConfig {
@@ -139,7 +389,6 @@ struct TimelineGridConfig {
     double beatMs = 500.0;
     int beatsPerBar = drumkick::beatsPerBar;
     bool barsMode = true;
-    bool showSixteenths = false;
 };
 
 void drawTimelineGrid(juce::Graphics& g, const juce::Rectangle<float>& geometry, float axisY,
@@ -191,24 +440,22 @@ void drawTimelineGrid(juce::Graphics& g, const juce::Rectangle<float>& geometry,
                    juce::Justification::centred);
     };
 
-    if (grid.showSixteenths) {
-        const double sixteenthMs = beatMsSafe * 0.25;
-        const double sixteenthPixelSpacing = sixteenthMs / visibleMs * graphW;
-        if (sixteenthPixelSpacing >= 8.0) {
-            const long long firstSixteenth = static_cast<long long>(
-                std::floor((leftTime - grid.originMs) / sixteenthMs));
-            const long long lastSixteenth = static_cast<long long>(
-                std::floor((rightTime - grid.originMs) / sixteenthMs));
+    const double sixteenthMs = beatMsSafe * 0.25;
+    const double sixteenthPixelSpacing = sixteenthMs / visibleMs * graphW;
+    if (sixteenthPixelSpacing >= 8.0) {
+        const long long firstSixteenth = static_cast<long long>(
+            std::floor((leftTime - grid.originMs) / sixteenthMs));
+        const long long lastSixteenth = static_cast<long long>(
+            std::floor((rightTime - grid.originMs) / sixteenthMs));
 
-            if (lastSixteenth - firstSixteenth <= 8000) {
-                for (long long k = firstSixteenth; k <= lastSixteenth; ++k) {
-                    if ((k & 1LL) == 0)
-                        continue;
+        if (lastSixteenth - firstSixteenth <= 8000) {
+            for (long long k = firstSixteenth; k <= lastSixteenth; ++k) {
+                if ((k & 1LL) == 0)
+                    continue;
 
-                    const double t = grid.originMs + static_cast<double>(k) * sixteenthMs;
-                    drawDottedLine(drumkick::timeToX(t, viewEndMs, visibleMs, graphX, graphW),
-                                   colourSixteenthLine);
-                }
+                const double t = grid.originMs + static_cast<double>(k) * sixteenthMs;
+                drawDottedLine(drumkick::timeToX(t, viewEndMs, visibleMs, graphX, graphW),
+                               colourSixteenthLine);
             }
         }
     }
@@ -566,6 +813,11 @@ public:
                 nextMarkerId = 1;
                 nextMarkerNumber = 1;
                 liveEndMs = viewEndMs = juce::Time::getMillisecondCounterHiRes();
+                gridOriginMs = liveEndMs;
+
+                if (onTimeOriginChanged)
+                    onTimeOriginChanged(gridOriginMs);
+
                 changed = true;
             }
         }
@@ -802,7 +1054,7 @@ public:
         };
 
         drawTimelineGrid(g, geometry, axisY, viewEndMs, visibleMs,
-                         { gridOriginMs, beatMs, gridBeatsPerBar, barsMode, false });
+                         { gridOriginMs, beatMs, gridBeatsPerBar, barsMode });
 
         if (lanesScratch.empty()) {
             g.setColour(juce::Colour(0xff6b7382));
@@ -1115,7 +1367,7 @@ public:
     }
 
     double constrainViewEnd(double endMs, double visible) const override {
-        return drumkick::clampViewEndMs(endMs, visible, stoppedEndMs);
+        return drumkick::clampViewEndMs(endMs, visible, stoppedEndMs, gridOriginMs);
     }
 
     bool isViewFixed() const override {
@@ -1434,7 +1686,11 @@ private:
             }
         }
 
-        addMarker(foundNote ? bestTime : xToTimeMs(pos.x));
+        const double clickTimeMs = xToTimeMs(pos.x);
+        const double snapOffsetMs = 8.0 / geometry.getWidth() * visibleMs;
+        const double snappedTimeMs = drumkick::snapToSixteenthMs(clickTimeMs, gridOriginMs, beatMs,
+                                                                 snapOffsetMs);
+        addMarker(foundNote ? bestTime : snappedTimeMs);
     }
 
     juce::SpinLock hitLock;
@@ -1473,7 +1729,7 @@ private:
 class PatternEditor : public TimelineGraphComponent
 {
 public:
-    explicit PatternEditor(juce::PropertiesFile& settingsToUse) : settings(settingsToUse) {
+    explicit PatternEditor(SettingsStore& settingsToUse) : settings(settingsToUse) {
         loadButton.setButtonText("Load");
         loadButton.onClick = [this] { chooseLoadFile(); };
         addAndMakeVisible(loadButton);
@@ -1562,7 +1818,7 @@ public:
         }
 
         drawTimelineGrid(g, geometry, axisY, viewEndMs, visibleMs,
-                         { 0.0, gridBeatMs, gridBeatsPerBar, true, true });
+                         { 0.0, gridBeatMs, gridBeatsPerBar, true });
 
         const float labelFontSize = rowH >= 18.0f ? 12.0f : (rowH >= 12.0f ? 10.0f : 8.0f);
         const int labelX = graphArea.getX() + 4;
@@ -1851,7 +2107,7 @@ private:
                                  });
     }
 
-    juce::PropertiesFile& settings;
+    SettingsStore& settings;
     std::vector<drumkick::KitDrum> kit;
     std::vector<drumkick::PatternHit> hits;
     double gridBeatMs = 500.0;
@@ -1866,7 +2122,7 @@ private:
 
 class KitEditor : public juce::Component {
 public:
-    explicit KitEditor(juce::PropertiesFile& settingsToUse)
+    explicit KitEditor(SettingsStore& settingsToUse)
         : settings(settingsToUse), list(*this) {
         setWantsKeyboardFocus(true);
 
@@ -2634,7 +2890,7 @@ private:
                                  });
     }
 
-    juce::PropertiesFile& settings;
+    SettingsStore& settings;
     std::vector<drumkick::KitDrum> kit;
     int learnIndex = -1;
     std::atomic<bool> learningActive { false };
@@ -2649,11 +2905,14 @@ private:
     std::unique_ptr<juce::FileChooser> fileChooser;
 };
 
+namespace {
+    drumkick::MidiHitQueue midiHitQueue;
+}
+
 #if JUCE_ANDROID
 namespace {
     juce::SpinLock androidMidiLock;
     juce::String androidMidiStatus { "No MIDI input - connect drumkit" };
-    std::function<void(int, double)> androidHitCallback;
 
     juce::String getAndroidMidiStatus() {
         const juce::SpinLock::ScopedLockType lock(androidMidiLock);
@@ -2669,11 +2928,7 @@ extern "C"
         // The MIDI service's onSend timestamp is offset from the monotonic clock on this
         // device (hundreds of ms), so stamp at receipt instead.
         const double hitMs = juce::Time::getMillisecondCounterHiRes();
-
-        const juce::SpinLock::ScopedLockType lock(androidMidiLock);
-
-        if (androidHitCallback)
-            androidHitCallback(static_cast<int>(note), hitMs);
+        midiHitQueue.push(static_cast<int>(note), hitMs);
     }
 
     JNIEXPORT void JNICALL Java_com_drumkick_app_AndroidMidi_nativeStatus (JNIEnv* env, jclass, jstring status) {
@@ -2719,8 +2974,7 @@ struct MetroState {
 
 class MainComponent : public juce::AudioAppComponent,
                       public juce::MidiInputCallback,
-                      private juce::Timer,
-                      private juce::AsyncUpdater
+                      private juce::Timer
 {
 public:
     MainComponent() {
@@ -2801,7 +3055,6 @@ public:
             if (graph.isStopped())
                 graph.repaint();
         };
-        addAndMakeVisible(meterButton);
 
         axisButton.setButtonText(barsMode ? "Bars" : "Secs");
         axisButton.onClick = [this] {
@@ -2812,11 +3065,18 @@ public:
             updateGraphGrid();
             graph.repaint();
         };
-        addAndMakeVisible(axisButton);
 
         resetButton.setButtonText("Reset");
         resetButton.onClick = [this] { resetSettings(); };
-        addAndMakeVisible(resetButton);
+
+        hamburgerButton.onClick = [this] {
+            if (patternEditor.isVisible() || kitEditor.isVisible())
+                return;
+
+            optionsDialog.open(*this);
+        };
+        addAndMakeVisible(hamburgerButton);
+        addChildComponent(optionsDialog);
 
         saveButton.setButtonText("Save");
         saveButton.onClick = [this] { saveSession(); };
@@ -2879,10 +3139,6 @@ public:
         addAndMakeVisible(versionLabel);
 
        #if JUCE_ANDROID
-        {
-            const juce::SpinLock::ScopedLockType lock(androidMidiLock);
-            androidHitCallback = [this](int note, double timeMs) { handleIncomingNote(note, timeMs); };
-        }
         statusLabel.setText(getAndroidMidiStatus(), juce::dontSendNotification);
        #else
         refreshMidiInputs();
@@ -2890,22 +3146,15 @@ public:
 
         setSize(1100, 620);
         setAudioChannels(0, 2);
-        startTimerHz(30);
+        startTimerHz(60);
     }
 
     ~MainComponent() override {
         stopTimer();
-       #if JUCE_ANDROID
-        {
-            const juce::SpinLock::ScopedLockType lock(androidMidiLock);
-            androidHitCallback = nullptr;
-        }
-       #endif
         settings.saveIfNeeded();
         for (auto& open : midiInputs)
             open.input->stop();
         midiInputs.clear();
-        cancelPendingUpdate();
         shutdownAudio();
     }
 
@@ -2946,7 +3195,9 @@ public:
         auto area = getLocalBounds().reduced(12);
 
         auto top = area.removeFromTop(48);
-        const int sliderWidth = juce::jlimit(90, 340, top.getWidth() - 770);
+        hamburgerButton.setBounds(top.removeFromRight(44).reduced(0, 8));
+        top.removeFromRight(6);
+        const int sliderWidth = juce::jlimit(90, 340, top.getWidth() - 596);
         bpmLabel.setBounds(top.removeFromLeft(34));
 
         auto sliderArea = top.removeFromLeft(sliderWidth);
@@ -2961,17 +3212,11 @@ public:
         top.removeFromLeft(6);
         startButton.setBounds(top.removeFromLeft(76).reduced(0, 8));
         top.removeFromLeft(6);
-        meterButton.setBounds(top.removeFromLeft(48).reduced(0, 8));
-        top.removeFromLeft(6);
-        axisButton.setBounds(top.removeFromLeft(52).reduced(0, 8));
-        top.removeFromLeft(6);
         patternButton.setBounds(top.removeFromLeft(70).reduced(0, 8));
         top.removeFromLeft(6);
         kitButton.setBounds(top.removeFromLeft(54).reduced(0, 8));
         top.removeFromLeft(6);
         versionLabel.setBounds(top.removeFromLeft(42));
-        top.removeFromLeft(6);
-        resetButton.setBounds(top.removeFromLeft(56).reduced(0, 8));
         top.removeFromLeft(6);
         saveButton.setBounds(top.removeFromLeft(54).reduced(0, 8));
         top.removeFromLeft(6);
@@ -2986,6 +3231,7 @@ public:
         graph.setBounds(area);
         patternEditor.setBounds(getLocalBounds());
         kitEditor.setBounds(getLocalBounds());
+        optionsDialog.setBounds(getLocalBounds());
     }
 
     void prepareToPlay(int, double sampleRate) override {
@@ -3054,26 +3300,22 @@ public:
 
     void handleIncomingMidiMessage(juce::MidiInput*, const juce::MidiMessage& message) override {
         if (message.isNoteOn())
-            handleIncomingNote(message.getNoteNumber(), juce::Time::getMillisecondCounterHiRes());
+            midiHitQueue.push(message.getNoteNumber(), juce::Time::getMillisecondCounterHiRes());
     }
 
 private:
+    void drainPendingMidiHits() {
+        for (const auto& hit : midiHitQueue.takeAll())
+            handleIncomingNote(hit.note, hit.timeMs);
+    }
+
     void handleIncomingNote(int note, double hitMs) {
         if (kitEditor.isLearning()) {
-            int expected = -1;
-            pendingLearnNote.compare_exchange_strong(expected, note);
-            triggerAsyncUpdate();
+            kitEditor.handleMidiNote(note);
             return;
         }
 
         recordHit(note, hitMs);
-    }
-
-    void handleAsyncUpdate() override {
-        const int note = pendingLearnNote.exchange(-1);
-
-        if (note >= 0 && kitEditor.isLearning())
-            kitEditor.handleMidiNote(note);
     }
 
     void applyKit(std::vector<drumkick::KitDrum> newKit) {
@@ -3213,6 +3455,8 @@ private:
     }
 
     void timerCallback() override {
+        drainPendingMidiHits();
+
         double latencyMs = 0.0;
 
         if (auto* device = deviceManager.getCurrentAudioDevice()) {
@@ -3424,6 +3668,9 @@ private:
     void showPatternEditor(bool shouldShow) {
         const bool mainVisible = ! shouldShow;
 
+        if (shouldShow && optionsDialog.isVisible())
+            optionsDialog.close();
+
         kitEditor.cancelLearning();
         kitEditor.setVisible(false);
         patternEditor.setKit(drumkick::enabledKit(kit));
@@ -3435,9 +3682,7 @@ private:
         bpmSlider.setVisible(mainVisible);
         metroButton.setVisible(mainVisible);
         startButton.setVisible(mainVisible);
-        meterButton.setVisible(mainVisible);
-        axisButton.setVisible(mainVisible);
-        resetButton.setVisible(mainVisible);
+        hamburgerButton.setVisible(mainVisible);
         saveButton.setVisible(mainVisible);
         loadButton.setVisible(mainVisible);
         patternButton.setVisible(mainVisible);
@@ -3453,6 +3698,9 @@ private:
     void showKitEditor(bool shouldShow) {
         const bool mainVisible = ! shouldShow;
 
+        if (shouldShow && optionsDialog.isVisible())
+            optionsDialog.close();
+
         patternEditor.setVisible(false);
         kitEditor.setKit(kit);
         kitEditor.setBounds(getLocalBounds());
@@ -3462,9 +3710,7 @@ private:
         bpmSlider.setVisible(mainVisible);
         metroButton.setVisible(mainVisible);
         startButton.setVisible(mainVisible);
-        meterButton.setVisible(mainVisible);
-        axisButton.setVisible(mainVisible);
-        resetButton.setVisible(mainVisible);
+        hamburgerButton.setVisible(mainVisible);
         saveButton.setVisible(mainVisible);
         loadButton.setVisible(mainVisible);
         patternButton.setVisible(mainVisible);
@@ -3479,16 +3725,18 @@ private:
             kitEditor.cancelLearning();
     }
 
-    juce::PropertiesFile settings { makeSettingsOptions() };
+    SettingsStore settings;
     HitGraph graph;
     juce::Label versionLabel;
     juce::Label bpmLabel;
     juce::Slider bpmSlider;
     MetronomeButton metroButton;
+    HamburgerButton hamburgerButton;
     juce::TextButton startButton;
     juce::TextButton meterButton;
     juce::TextButton axisButton;
     juce::TextButton resetButton;
+    OptionsDialog optionsDialog { meterButton, axisButton, resetButton };
     juce::TextButton saveButton;
     juce::TextButton loadButton;
     juce::TextButton patternButton;
@@ -3504,7 +3752,6 @@ private:
     double lastRunStartSeen = 0.0;
     double lastSavedZoom = drumkick::defaultVisibleMs;
     std::vector<drumkick::KitDrum> kit;
-    std::atomic<int> pendingLearnNote { -1 };
     bool barsMode = true;
     bool metronomeWasRunningBeforeStop = false;
 

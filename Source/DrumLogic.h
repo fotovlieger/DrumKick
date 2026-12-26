@@ -1,10 +1,12 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -19,6 +21,51 @@ namespace drumkick {
     struct PatternHit {
         int note;
         int step;
+    };
+
+    struct MidiHit {
+        int note = 0;
+        double timeMs = 0.0;
+    };
+
+    inline constexpr int midiHitQueueCapacity = 4096;
+
+    class MidiHitQueue {
+    public:
+        void push(int note, double timeMs) {
+            if (note < 0 || note >= 128)
+                return;
+
+            const std::lock_guard<std::mutex> lock(mutex);
+
+            if (count == midiHitQueueCapacity) {
+                head = (head + 1) % midiHitQueueCapacity;
+                --count;
+            }
+
+            const int tail = (head + count) % midiHitQueueCapacity;
+            hits[static_cast<size_t>(tail)] = { note, timeMs };
+            ++count;
+        }
+
+        std::vector<MidiHit> takeAll() {
+            const std::lock_guard<std::mutex> lock(mutex);
+            std::vector<MidiHit> result;
+            result.reserve(static_cast<size_t>(count));
+
+            for (int i = 0; i < count; ++i)
+                result.push_back(hits[static_cast<size_t>((head + i) % midiHitQueueCapacity)]);
+
+            head = 0;
+            count = 0;
+            return result;
+        }
+
+    private:
+        std::mutex mutex;
+        std::array<MidiHit, midiHitQueueCapacity> hits {};
+        int head = 0;
+        int count = 0;
     };
 
     inline std::vector<int> defaultPatternLanes() {
@@ -70,9 +117,19 @@ namespace drumkick {
         return focalTimeMs + (1.0 - fraction) * newVisibleMs;
     }
 
-    inline double clampViewEndMs(double viewEndMs, double visibleMs, double latestEndMs) {
-        const double minEnd = latestEndMs - bufferMs + visibleMs;
+    inline double clampViewEndMs(double viewEndMs, double visibleMs, double latestEndMs, double originMs) {
+        const double minEnd = std::min(latestEndMs,
+                                       std::max(originMs, latestEndMs - bufferMs + visibleMs));
         return std::clamp(viewEndMs, minEnd, latestEndMs);
+    }
+
+    inline double snapToSixteenthMs(double timeMs, double originMs, double beatMs, double maxOffsetMs) {
+        if (beatMs <= 0.0 || maxOffsetMs < 0.0)
+            return timeMs;
+
+        const double stepMs = beatMs * 0.25;
+        const double snapped = originMs + std::round((timeMs - originMs) / stepMs) * stepMs;
+        return std::abs(snapped - timeMs) <= maxOffsetMs ? snapped : timeMs;
     }
 
     inline double niceTickMs(double visibleMs) {
@@ -329,16 +386,16 @@ namespace drumkick {
 
     inline std::vector<KitDrum> defaultKit() {
         return {
-            { "kick", 36 },
-            { "snare.head", 38 },
-            { "hihat.closed.bow", 42 },
+            { "ride.bow", 51 },
             { "hihat.open.bow", 46 },
+            { "crash1.bow", 49 },
             { "hihat.pedal", 44 },
             { "tom.high", 50 },
             { "tom.low", 45 },
             { "tom.floor", 43 },
-            { "crash1.bow", 49 },
-            { "ride.bow", 51 }
+            { "hihat.closed.bow", 42 },
+            { "snare.head", 38 },
+            { "kick", 36 }
         };
     }
 

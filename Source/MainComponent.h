@@ -67,6 +67,7 @@ private:
     void showLoadMenu();
     void loadSessionFile(const juce::File& file);
     void updateGraphGrid();
+    void setMainControlsVisible(bool visible);
     void showPatternEditor(bool shouldShow);
     void showKitEditor(bool shouldShow);
 

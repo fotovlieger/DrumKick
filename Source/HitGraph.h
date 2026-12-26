@@ -50,6 +50,7 @@ public:
 
         const juce::SpinLock::ScopedLockType lock(hitLock);
 
+        // Trim in batches so long takes stay bounded without erasing on every hit.
         if (hits.size() >= 20000)
             hits.erase(hits.begin(), hits.begin() + 4000);
 
@@ -68,6 +69,7 @@ public:
             }
         }
         else {
+            // Starting a fresh take clears hits/markers and resets the time origin.
             if (stopped.exchange(false, std::memory_order_relaxed)) {
                 {
                     const juce::SpinLock::ScopedLockType lock(hitLock);
@@ -314,6 +316,7 @@ private:
         if (index >= markers.size())
             return;
 
+        // At most two markers stay selected; the oldest selection drops first.
         const int id = markers[index].id;
         auto it = std::find(selectedMarkerIds.begin(), selectedMarkerIds.end(), id);
 

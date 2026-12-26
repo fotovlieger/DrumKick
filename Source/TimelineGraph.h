@@ -13,7 +13,7 @@ struct TimelineGridConfig {
 };
 
 inline void drawTimelineGrid(juce::Graphics& g, const juce::Rectangle<float>& geometry, float axisY,
-                      double viewEndMs, double visibleMs, const TimelineGridConfig& grid) {
+                             double viewEndMs, double visibleMs, const TimelineGridConfig& grid) {
     const float graphX = geometry.getX();
     const float graphW = geometry.getWidth();
     const float graphTop = geometry.getY();
@@ -61,82 +61,76 @@ inline void drawTimelineGrid(juce::Graphics& g, const juce::Rectangle<float>& ge
                    juce::Justification::centred);
     };
 
+    const auto firstIndex = [&](double step) {
+        return static_cast<long long>(std::floor((leftTime - grid.originMs) / step));
+    };
+    const auto lastIndex = [&](double step) {
+        return static_cast<long long>(std::floor((rightTime - grid.originMs) / step));
+    };
+    const auto timeAt = [&](long long index, double step) {
+        return grid.originMs + static_cast<double>(index) * step;
+    };
+    const auto xForTime = [&](double t) {
+        return drumkick::timeToX(t, viewEndMs, visibleMs, graphX, graphW);
+    };
+    const auto labelStepFor = [](double pixels) {
+        return pixels >= 44.0 ? 1 : static_cast<int>(std::ceil(44.0 / juce::jmax(1.0, pixels)));
+    };
+
     const double sixteenthMs = beatMsSafe * 0.25;
-    const double sixteenthPixelSpacing = sixteenthMs / visibleMs * graphW;
-    if (sixteenthPixelSpacing >= 8.0) {
-        const long long firstSixteenth = static_cast<long long>(
-            std::floor((leftTime - grid.originMs) / sixteenthMs));
-        const long long lastSixteenth = static_cast<long long>(
-            std::floor((rightTime - grid.originMs) / sixteenthMs));
+    if (sixteenthMs / visibleMs * graphW >= 8.0) {
+        const long long first = firstIndex(sixteenthMs);
+        const long long last = lastIndex(sixteenthMs);
 
-        if (lastSixteenth - firstSixteenth <= 8000) {
-            for (long long k = firstSixteenth; k <= lastSixteenth; ++k) {
+        if (last - first <= 8000) {
+            for (long long k = first; k <= last; ++k) {
                 if ((k & 1LL) == 0)
-                    continue;
+                    continue; // Even lines coincide with the stronger 1/8 grid.
 
-                const double t = grid.originMs + static_cast<double>(k) * sixteenthMs;
-                drawDottedLine(drumkick::timeToX(t, viewEndMs, visibleMs, graphX, graphW),
-                               colourSixteenthLine);
+                drawDottedLine(xForTime(timeAt(k, sixteenthMs)), colourSixteenthLine);
             }
         }
     }
 
     const double eighthMs = beatMsSafe * 0.5;
-    const double eighthPixelSpacing = eighthMs / visibleMs * graphW;
-    if (eighthPixelSpacing >= 8.0) {
-        const long long firstEighth = static_cast<long long>(
-            std::floor((leftTime - grid.originMs) / eighthMs));
-        const long long lastEighth = static_cast<long long>(
-            std::floor((rightTime - grid.originMs) / eighthMs));
+    if (eighthMs / visibleMs * graphW >= 8.0) {
+        const long long first = firstIndex(eighthMs);
+        const long long last = lastIndex(eighthMs);
 
-        if (lastEighth - firstEighth <= 4000) {
-            for (long long k = firstEighth; k <= lastEighth; ++k) {
+        if (last - first <= 4000) {
+            for (long long k = first; k <= last; ++k) {
                 if ((k & 1LL) == 0)
-                    continue;
+                    continue; // Even lines coincide with beats.
 
-                const double t = grid.originMs + static_cast<double>(k) * eighthMs;
-                drawDottedLine(drumkick::timeToX(t, viewEndMs, visibleMs, graphX, graphW),
-                               colourEighthLine);
+                drawDottedLine(xForTime(timeAt(k, eighthMs)), colourEighthLine);
             }
         }
     }
 
-    const double beatPixelSpacing = beatMsSafe / visibleMs * graphW;
-    if (beatPixelSpacing >= 4.0) {
-        const long long firstBeat = static_cast<long long>(
-            std::floor((leftTime - grid.originMs) / beatMsSafe));
-        const long long lastBeat = static_cast<long long>(
-            std::floor((rightTime - grid.originMs) / beatMsSafe));
+    if (beatMsSafe / visibleMs * graphW >= 4.0) {
+        const long long first = firstIndex(beatMsSafe);
+        const long long last = lastIndex(beatMsSafe);
 
-        if (lastBeat - firstBeat <= 4000) {
-            for (long long k = firstBeat; k <= lastBeat; ++k) {
+        if (last - first <= 4000) {
+            for (long long k = first; k <= last; ++k) {
                 const long long inBar = ((k % beatsPerBarSafe) + beatsPerBarSafe) % beatsPerBarSafe;
                 if (grid.barsMode && inBar == 0)
                     continue;
 
-                const double t = grid.originMs + static_cast<double>(k) * beatMsSafe;
-                drawSolidLine(drumkick::timeToX(t, viewEndMs, visibleMs, graphX, graphW),
-                              colourQuarterLine);
+                drawSolidLine(xForTime(timeAt(k, beatMsSafe)), colourQuarterLine);
             }
         }
     }
 
     if (grid.barsMode) {
         const double barMs = beatMsSafe * beatsPerBarSafe;
-        const double barPixels = barMs / visibleMs * graphW;
-        const int labelStep = barPixels >= 44.0
-                                  ? 1
-                                  : static_cast<int>(std::ceil(44.0 / juce::jmax(1.0, barPixels)));
+        const int labelStep = labelStepFor(barMs / visibleMs * graphW);
+        const long long first = firstIndex(barMs);
+        const long long last = lastIndex(barMs);
 
-        const long long firstBar = static_cast<long long>(
-            std::floor((leftTime - grid.originMs) / barMs));
-        const long long lastBar = static_cast<long long>(
-            std::floor((rightTime - grid.originMs) / barMs));
-
-        if (lastBar - firstBar <= 2000) {
-            for (long long b = firstBar; b <= lastBar; ++b) {
-                const double t = grid.originMs + static_cast<double>(b) * barMs;
-                const float x = drumkick::timeToX(t, viewEndMs, visibleMs, graphX, graphW);
+        if (last - first <= 2000) {
+            for (long long b = first; b <= last; ++b) {
+                const float x = xForTime(timeAt(b, barMs));
                 drawSolidLine(x, colourBarLine);
 
                 if (((b % labelStep) + labelStep) % labelStep == 0)
@@ -146,23 +140,16 @@ inline void drawTimelineGrid(juce::Graphics& g, const juce::Rectangle<float>& ge
     }
     else {
         const double tickMs = drumkick::niceTickMs(visibleMs);
-        const double tickPixels = tickMs / visibleMs * graphW;
-        const int labelStep = tickPixels >= 44.0
-                                  ? 1
-                                  : static_cast<int>(std::ceil(44.0 / juce::jmax(1.0, tickPixels)));
+        const int labelStep = labelStepFor(tickMs / visibleMs * graphW);
         const int decimals = tickMs >= 1000.0
                                  ? 0
                                  : (tickMs >= 100.0 && std::fmod(tickMs, 100.0) == 0.0 ? 1 : 2);
+        const long long first = firstIndex(tickMs);
+        const long long last = lastIndex(tickMs);
 
-        const long long firstTick = static_cast<long long>(
-            std::floor((leftTime - grid.originMs) / tickMs));
-        const long long lastTick = static_cast<long long>(
-            std::floor((rightTime - grid.originMs) / tickMs));
-
-        if (lastTick - firstTick <= 2000) {
-            for (long long k = firstTick; k <= lastTick; ++k) {
-                const double t = grid.originMs + static_cast<double>(k) * tickMs;
-                const float x = drumkick::timeToX(t, viewEndMs, visibleMs, graphX, graphW);
+        if (last - first <= 2000) {
+            for (long long k = first; k <= last; ++k) {
+                const float x = xForTime(timeAt(k, tickMs));
                 drawSolidLine(x, colourBarLine);
 
                 if (((k % labelStep) + labelStep) % labelStep == 0) {
@@ -237,7 +224,7 @@ public:
 
         if (! didPan) {
             if (std::abs(e.position.x - dragStartX) < 6.0f)
-                return;
+                return; // Keep small drags as taps for marker placement.
 
             didPan = true;
             onPanStarted();
@@ -355,6 +342,7 @@ private:
         double newEnd = getLiveViewEndMs();
 
         if (isViewFixed()) {
+            // Keep the time under the initial pinch midpoint anchored on screen.
             newEnd = drumkick::zoomViewEndMs(pinchStartViewEndMs,
                                              pinchStartVisibleMs,
                                              newVisible,

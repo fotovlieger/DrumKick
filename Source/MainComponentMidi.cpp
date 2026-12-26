@@ -9,6 +9,7 @@ void MainComponent::handleIncomingMidiMessage(juce::MidiInput*, const juce::Midi
 }
 
 void MainComponent::drainPendingMidiHits() {
+    // MIDI threads only queue timestamped hits; all UI work happens here.
     for (const auto& hit : takePendingMidiHits())
         handleIncomingNote(hit.note, hit.timeMs);
 }
@@ -47,6 +48,7 @@ void MainComponent::recordHit(int note, double hitMs) {
     if (beatRef <= 0.0 || period <= 0.0)
         return;
 
+    // Compare against the audible beat position, not the scheduled one.
     const double offset = drumkick::nearestBeatOffsetMs(hitMs, beatRef + latency, period);
     const juce::SpinLock::ScopedLockType lock(timingLock);
     timing.add(offset);

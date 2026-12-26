@@ -78,9 +78,7 @@ bool KitEditor::handleMidiNote(int note) {
     auto next = kit;
     next[static_cast<size_t>(learnIndex)].note = note;
     const auto name = drumkick::kitDrumName(next[static_cast<size_t>(learnIndex)]);
-    learnIndex = -1;
-    learningActive.store(false, std::memory_order_relaxed);
-    commit(std::move(next));
+    commit(std::move(next)); // commit() also clears the learn state.
     setStatus(juce::String(name) + " learned note " + juce::String(note) + ".");
     return true;
 }

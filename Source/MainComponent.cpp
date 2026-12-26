@@ -5,8 +5,18 @@
 #include <cmath>
 
 #ifndef JUCE_APPLICATION_VERSION_STRING
- #define JUCE_APPLICATION_VERSION_STRING "0.1.20"
+ #define JUCE_APPLICATION_VERSION_STRING "0.1.21"
 #endif
+
+namespace {
+    juce::String meterLabel(int beatsPerBar) {
+        return beatsPerBar == 3 ? "3/4" : "4/4";
+    }
+
+    juce::String axisLabel(bool bars) {
+        return bars ? "Bars" : "Secs";
+    }
+}
 
 MainComponent::MainComponent() {
     gridOriginMs = juce::Time::getMillisecondCounterHiRes();
@@ -26,11 +36,10 @@ MainComponent::MainComponent() {
             kit = drumkick::defaultKit();
     }
     else {
-        const auto legacyLanes = drumkick::parseLanes(settings.getValue("lanes", "").toStdString());
-        kit = legacyLanes.empty() ? drumkick::defaultKit() : drumkick::kitFromLanes(legacyLanes);
-        settings.removeValue("lanes");
+        kit = drumkick::defaultKit();
     }
 
+    // Persist the normalized kit so saved and runtime mappings stay in sync.
     const auto kitText = juce::String(drumkick::serializeKit(kit));
 
     if (settings.getValue("kit", "") != kitText) {
@@ -74,11 +83,11 @@ MainComponent::MainComponent() {
     graph.onStoppedChanged = [this](bool stoppedNow) { handleStoppedChanged(stoppedNow); };
 
     metro.beatsPerBar.store(savedMeter, std::memory_order_relaxed);
-    meterButton.setButtonText(savedMeter == 4 ? "4/4" : "3/4");
+    meterButton.setButtonText(meterLabel(savedMeter));
     meterButton.onClick = [this] {
         const int newMeter = metro.beatsPerBar.load(std::memory_order_relaxed) == 4 ? 3 : 4;
         metro.beatsPerBar.store(newMeter, std::memory_order_relaxed);
-        meterButton.setButtonText(newMeter == 4 ? "4/4" : "3/4");
+        meterButton.setButtonText(meterLabel(newMeter));
         settings.setValue("meter", newMeter);
         settings.saveIfNeeded();
         repaint(beatArea);
@@ -87,10 +96,10 @@ MainComponent::MainComponent() {
             graph.repaint();
     };
 
-    axisButton.setButtonText(barsMode ? "Bars" : "Secs");
+    axisButton.setButtonText(axisLabel(barsMode));
     axisButton.onClick = [this] {
         barsMode = ! barsMode;
-        axisButton.setButtonText(barsMode ? "Bars" : "Secs");
+        axisButton.setButtonText(axisLabel(barsMode));
         settings.setValue("bars", barsMode);
         settings.saveIfNeeded();
         updateGraphGrid();
@@ -226,6 +235,7 @@ void MainComponent::resized() {
     auto area = getLocalBounds().reduced(12);
 
     auto top = area.removeFromTop(48);
+    // Reserve the hamburger first so it always stays at the far right.
     hamburgerButton.setBounds(top.removeFromRight(44).reduced(0, 8));
     top.removeFromRight(6);
     const int sliderWidth = juce::jlimit(90, 340, top.getWidth() - 596);
@@ -268,9 +278,9 @@ void MainComponent::resized() {
 void MainComponent::resetSettings() {
     bpmSlider.setValue(120.0);
     metro.beatsPerBar.store(drumkick::beatsPerBar, std::memory_order_relaxed);
-    meterButton.setButtonText("4/4");
+    meterButton.setButtonText(meterLabel(drumkick::beatsPerBar));
     barsMode = true;
-    axisButton.setButtonText("Bars");
+    axisButton.setButtonText(axisLabel(true));
     graph.setVisibleMs(drumkick::defaultVisibleMs);
     lastSavedZoom = drumkick::defaultVisibleMs;
     applyKit(drumkick::defaultKit());
@@ -279,7 +289,6 @@ void MainComponent::resetSettings() {
     settings.setValue("meter", drumkick::beatsPerBar);
     settings.setValue("bars", true);
     settings.setValue("zoom", drumkick::defaultVisibleMs);
-    settings.removeValue("lanes");
     settings.saveIfNeeded();
 
    #if JUCE_ANDROID
@@ -382,9 +391,9 @@ void MainComponent::loadSessionFile(const juce::File& file) {
 
     bpmSlider.setValue(juce::jlimit(40.0, 240.0, loadedBpm));
     metro.beatsPerBar.store(loadedMeter == 3 ? 3 : 4, std::memory_order_relaxed);
-    meterButton.setButtonText(loadedMeter == 3 ? "3/4" : "4/4");
+    meterButton.setButtonText(meterLabel(loadedMeter));
     barsMode = loadedBars;
-    axisButton.setButtonText(barsMode ? "Bars" : "Secs");
+    axisButton.setButtonText(axisLabel(barsMode));
 
     settings.setValue("bpm", bpmSlider.getValue());
     settings.setValue("meter", metro.beatsPerBar.load(std::memory_order_relaxed));
@@ -405,9 +414,23 @@ void MainComponent::updateGraphGrid() {
     patternEditor.setGrid(beatMs, beatCount);
 }
 
-void MainComponent::showPatternEditor(bool shouldShow) {
-    const bool mainVisible = ! shouldShow;
+void MainComponent::setMainControlsVisible(bool visible) {
+    versionLabel.setVisible(visible);
+    bpmLabel.setVisible(visible);
+    bpmSlider.setVisible(visible);
+    metroButton.setVisible(visible);
+    startButton.setVisible(visible);
+    hamburgerButton.setVisible(visible);
+    saveButton.setVisible(visible);
+    loadButton.setVisible(visible);
+    patternButton.setVisible(visible);
+    kitButton.setVisible(visible);
+    statusLabel.setVisible(visible);
+    timingLabel.setVisible(visible);
+    graph.setVisible(visible);
+}
 
+void MainComponent::showPatternEditor(bool shouldShow) {
     if (shouldShow && optionsDialog.isVisible())
         optionsDialog.close();
 
@@ -417,27 +440,13 @@ void MainComponent::showPatternEditor(bool shouldShow) {
     patternEditor.setBounds(getLocalBounds());
     patternEditor.setVisible(shouldShow);
     graph.setPatternOverlay(patternEditor.getHits());
-    versionLabel.setVisible(mainVisible);
-    bpmLabel.setVisible(mainVisible);
-    bpmSlider.setVisible(mainVisible);
-    metroButton.setVisible(mainVisible);
-    startButton.setVisible(mainVisible);
-    hamburgerButton.setVisible(mainVisible);
-    saveButton.setVisible(mainVisible);
-    loadButton.setVisible(mainVisible);
-    patternButton.setVisible(mainVisible);
-    kitButton.setVisible(mainVisible);
-    statusLabel.setVisible(mainVisible);
-    timingLabel.setVisible(mainVisible);
-    graph.setVisible(mainVisible);
+    setMainControlsVisible(! shouldShow);
 
     if (shouldShow)
         patternEditor.toFront(true);
 }
 
 void MainComponent::showKitEditor(bool shouldShow) {
-    const bool mainVisible = ! shouldShow;
-
     if (shouldShow && optionsDialog.isVisible())
         optionsDialog.close();
 
@@ -445,19 +454,7 @@ void MainComponent::showKitEditor(bool shouldShow) {
     kitEditor.setKit(kit);
     kitEditor.setBounds(getLocalBounds());
     kitEditor.setVisible(shouldShow);
-    versionLabel.setVisible(mainVisible);
-    bpmLabel.setVisible(mainVisible);
-    bpmSlider.setVisible(mainVisible);
-    metroButton.setVisible(mainVisible);
-    startButton.setVisible(mainVisible);
-    hamburgerButton.setVisible(mainVisible);
-    saveButton.setVisible(mainVisible);
-    loadButton.setVisible(mainVisible);
-    patternButton.setVisible(mainVisible);
-    kitButton.setVisible(mainVisible);
-    statusLabel.setVisible(mainVisible);
-    timingLabel.setVisible(mainVisible);
-    graph.setVisible(mainVisible);
+    setMainControlsVisible(! shouldShow);
 
     if (shouldShow)
         kitEditor.toFront(true);

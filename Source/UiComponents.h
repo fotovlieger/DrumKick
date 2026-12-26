@@ -18,6 +18,17 @@ inline juce::Colour noteColour(int note) {
     return juce::Colour(0xffa0a6b0);
 }
 
+inline void drawButtonFace(juce::Graphics& g, juce::Rectangle<float> bounds, juce::Colour background,
+                           bool highlighted, bool down) {
+    if (down)
+        background = background.brighter(0.15f);
+    else if (highlighted)
+        background = background.brighter(0.08f);
+
+    g.setColour(background);
+    g.fillRoundedRectangle(bounds, 4.0f);
+}
+
 class MetronomeButton : public juce::Button {
 public:
     MetronomeButton() : juce::Button("Metronome") {}
@@ -26,15 +37,8 @@ public:
                      bool shouldDrawButtonAsDown) override {
         const auto bounds = getLocalBounds().toFloat().reduced(0.0f, 2.0f);
         const bool active = getToggleState();
-        auto background = active ? juce::Colour(0xff2e4a6b) : juce::Colour(0xff242832);
-
-        if (shouldDrawButtonAsDown)
-            background = background.brighter(0.15f);
-        else if (shouldDrawButtonAsHighlighted)
-            background = background.brighter(0.08f);
-
-        g.setColour(background);
-        g.fillRoundedRectangle(bounds, 4.0f);
+        drawButtonFace(g, bounds, active ? juce::Colour(0xff2e4a6b) : juce::Colour(0xff242832),
+                       shouldDrawButtonAsHighlighted, shouldDrawButtonAsDown);
         g.setColour(active ? juce::Colour(0xff6fb6ff) : juce::Colour(0xff8b93a3));
         g.drawRoundedRectangle(bounds, 4.0f, 1.2f);
 
@@ -77,15 +81,8 @@ public:
     void paintButton(juce::Graphics& g, bool shouldDrawButtonAsHighlighted,
                      bool shouldDrawButtonAsDown) override {
         const auto bounds = getLocalBounds().toFloat().reduced(0.0f, 2.0f);
-        auto background = juce::Colour(0xff242832);
-
-        if (shouldDrawButtonAsDown)
-            background = background.brighter(0.15f);
-        else if (shouldDrawButtonAsHighlighted)
-            background = background.brighter(0.08f);
-
-        g.setColour(background);
-        g.fillRoundedRectangle(bounds, 4.0f);
+        drawButtonFace(g, bounds, juce::Colour(0xff242832),
+                       shouldDrawButtonAsHighlighted, shouldDrawButtonAsDown);
         g.setColour(juce::Colour(0xff8b93a3));
         g.drawRoundedRectangle(bounds, 4.0f, 1.2f);
 

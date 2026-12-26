@@ -50,6 +50,7 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info) 
                                      std::memory_order_relaxed);
             metro.lastBeatMs.store(beatTimeMs, std::memory_order_relaxed);
 
+            // Beat 0 anchors the graph's time origin for the take.
             if (firedBeat == 0 && metro.runStartMs.load(std::memory_order_relaxed) <= 0.0)
                 metro.runStartMs.store(beatTimeMs, std::memory_order_relaxed);
         }
@@ -98,6 +99,7 @@ void MainComponent::setMetronomeRunning(bool shouldRun) {
 
     metroButton.setToggleState(shouldRun, juce::dontSendNotification);
 
+    // Timing stats only cover the current metronome run.
     {
         const juce::SpinLock::ScopedLockType lock(timingLock);
         timing.reset();

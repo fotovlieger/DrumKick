@@ -22,21 +22,15 @@ public:
     }
 
     juce::String getValue(const juce::String& key, const juce::String& fallback = {}) const {
-        const auto id = juce::Identifier(key);
-
-        if (! data->hasProperty(id))
-            return fallback;
-
-        return data->getProperty(id).toString();
+        const auto value = findValue(key);
+        return value.isVoid() ? fallback : value.toString();
     }
 
     double getDoubleValue(const juce::String& key, double fallback = 0.0) const {
-        const auto id = juce::Identifier(key);
+        const auto value = findValue(key);
 
-        if (! data->hasProperty(id))
+        if (value.isVoid())
             return fallback;
-
-        const auto value = data->getProperty(id);
 
         if (value.isDouble() || value.isInt() || value.isInt64() || value.isBool())
             return static_cast<double>(value);
@@ -45,12 +39,10 @@ public:
     }
 
     int getIntValue(const juce::String& key, int fallback = 0) const {
-        const auto id = juce::Identifier(key);
+        const auto value = findValue(key);
 
-        if (! data->hasProperty(id))
+        if (value.isVoid())
             return fallback;
-
-        const auto value = data->getProperty(id);
 
         if (value.isDouble() || value.isInt() || value.isInt64() || value.isBool())
             return static_cast<int>(value);
@@ -59,12 +51,10 @@ public:
     }
 
     bool getBoolValue(const juce::String& key, bool fallback = false) const {
-        const auto id = juce::Identifier(key);
+        const auto value = findValue(key);
 
-        if (! data->hasProperty(id))
+        if (value.isVoid())
             return fallback;
-
-        const auto value = data->getProperty(id);
 
         if (value.isBool())
             return static_cast<bool>(value);
@@ -102,6 +92,12 @@ public:
     }
 
 private:
+    // Missing keys come back as void; each getter supplies its own fallback.
+    juce::var findValue(const juce::String& key) const {
+        const auto id = juce::Identifier(key);
+        return data->hasProperty(id) ? data->getProperty(id) : juce::var();
+    }
+
     void load() {
         if (! file.existsAsFile())
             return;

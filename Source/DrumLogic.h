@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cctype>
 #include <cstdio>
+#include <cstdint>
 #include <cstdlib>
 #include <mutex>
 #include <string>
@@ -229,6 +230,66 @@ namespace drumkick {
         std::snprintf(buffer, sizeof(buffer), "%.3f", deltaMs / beatMs);
         return buffer;
     }
+
+    enum class TimingMismatchClass {
+        Excellent,
+        Good,
+        Ok,
+        Sloppy,
+        Missed
+    };
+
+    class TimingMismatch {
+    public:
+        explicit TimingMismatch(double offset)
+            : offsetMs(offset) {}
+
+        double mismatchMs() const {
+            return offsetMs;
+        }
+
+        double magnitudeMs() const {
+            return std::abs(offsetMs);
+        }
+
+        TimingMismatchClass classification() const {
+            const double magnitude = magnitudeMs();
+            if (magnitude < 10.0)
+                return TimingMismatchClass::Excellent;
+            if (magnitude < 25.0)
+                return TimingMismatchClass::Good;
+            if (magnitude < 40.0)
+                return TimingMismatchClass::Ok;
+            if (magnitude < 100.0)
+                return TimingMismatchClass::Sloppy;
+            return TimingMismatchClass::Missed;
+        }
+
+        std::uint32_t color() const {
+            switch (classification()) {
+                case TimingMismatchClass::Excellent: return 0xff4caf50;
+                case TimingMismatchClass::Good: return 0xffffe04d;
+                case TimingMismatchClass::Ok: return 0xffff9e2e;
+                case TimingMismatchClass::Sloppy: return 0xffff4d4d;
+                case TimingMismatchClass::Missed: return 0xff4db8ff;
+            }
+            return 0xffa0a6b0;
+        }
+
+        std::string description() const {
+            switch (classification()) {
+                case TimingMismatchClass::Excellent: return "Excellent";
+                case TimingMismatchClass::Good: return "Good";
+                case TimingMismatchClass::Ok: return "Ok";
+                case TimingMismatchClass::Sloppy: return "Sloppy";
+                case TimingMismatchClass::Missed: return "Missed";
+            }
+            return {};
+        }
+
+    private:
+        double offsetMs;
+    };
 
     struct TimingStats {
         int count = 0;

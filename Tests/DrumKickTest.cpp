@@ -92,6 +92,38 @@ int main() {
     assert(std::abs(nearestBeatOffsetMs(4990.0, 5000.0, 500.0) + 10.0) < 1e-9);
     assert(std::abs(nearestBeatOffsetMs(5490.0, 5000.0, 500.0) + 10.0) < 1e-9);
 
+    // Timing mismatch classification boundaries and colors.
+    {
+        assert(TimingMismatch(0.0).classification() == TimingMismatchClass::Excellent);
+        assert(TimingMismatch(-9.9).classification() == TimingMismatchClass::Excellent);
+        assert(std::abs(TimingMismatch(-9.9).mismatchMs() + 9.9) < 1e-9);
+        assert(TimingMismatch(-9.9).color() == 0xff4caf50u);
+        assert(TimingMismatch(-9.9).description() == "Excellent");
+
+        assert(TimingMismatch(10.0).classification() == TimingMismatchClass::Good);
+        assert(TimingMismatch(24.9).classification() == TimingMismatchClass::Good);
+        assert(TimingMismatch(24.9).color() == 0xffffe04du);
+        assert(TimingMismatch(24.9).description() == "Good");
+
+        assert(TimingMismatch(25.0).classification() == TimingMismatchClass::Ok);
+        assert(TimingMismatch(39.9).classification() == TimingMismatchClass::Ok);
+        assert(TimingMismatch(39.9).color() == 0xffff9e2eu);
+        assert(TimingMismatch(39.9).description() == "Ok");
+
+        assert(TimingMismatch(40.0).classification() == TimingMismatchClass::Sloppy);
+        assert(TimingMismatch(99.9).classification() == TimingMismatchClass::Sloppy);
+        assert(TimingMismatch(99.9).color() == 0xffff4d4du);
+        assert(TimingMismatch(99.9).description() == "Sloppy");
+
+        assert(TimingMismatch(100.0).classification() == TimingMismatchClass::Missed);
+        assert(TimingMismatch(-250.0).classification() == TimingMismatchClass::Missed);
+        assert(std::abs(TimingMismatch(-250.0).mismatchMs() + 250.0) < 1e-9);
+        assert(std::abs(TimingMismatch(37.5).mismatchMs() - 37.5) < 1e-9);
+        assert(TimingMismatch(100.0).color() == 0xff4db8ffu);
+        assert(TimingMismatch(100.0).description() == "Missed");
+        assert(std::abs(TimingMismatch(-250.0).magnitudeMs() - 250.0) < 1e-9);
+    }
+
     // Welford timing stats: offsets 10, -10, 10 -> mean 10/3, sample SD 11.547..
     {
         TimingStats stats;

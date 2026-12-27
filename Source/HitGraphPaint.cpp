@@ -283,7 +283,7 @@ void HitGraph::handleGraphTap(const juce::Point<float>& pos) {
     const double snapOffsetMs = 8.0 / graphW * visibleMs;
     const double snappedTimeMs = drumkick::snapToSixteenthMs(clickTimeMs, gridOriginMs, beatMs,
                                                              snapOffsetMs);
-    if (! stopped.load(std::memory_order_relaxed)) {
+    if (stopped.load(std::memory_order_relaxed)) {
         markers.add(foundNote ? bestTime : snappedTimeMs);
         repaint();
     }

@@ -231,8 +231,10 @@ public:
             if (std::abs(e.position.x - dragStartX) < 6.0f)
                 return;
 
+            if (! canPan())
+                return;
+
             didPan = true;
-            onPanStarted();
         }
 
         panByPixels(dx);
@@ -281,7 +283,7 @@ protected:
     virtual bool handleMouseDownCustom(const juce::MouseEvent&) { return false; }
     virtual bool handleMouseDragCustom(const juce::MouseEvent&) { return false; }
     virtual bool handleMouseUpCustom(const juce::MouseEvent&) { return false; }
-    virtual void onPanStarted() {}
+    virtual bool canPan() const { return true; }
 
     double xToTimeMs(float x) const {
         const auto geometry = getGeometry();

@@ -215,9 +215,8 @@ public:
         return true;
     }
 
-    void onPanStarted() override {
-        if (! stopped.load(std::memory_order_relaxed))
-            setStopped(true);
+    bool canPan() const override {
+        return stopped.load(std::memory_order_relaxed);
     }
 
     double clampVisibleForComponent(double ms) const override {

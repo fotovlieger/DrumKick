@@ -3,9 +3,12 @@
 
 #include <juce_audio_utils/juce_audio_utils.h>
 
+#include <cmath>
+
 #include "DrumLogic.h"
 #include "SettingsStore.h"
 #include "TimelineGraph.h"
+#include "TimelineMarkers.h"
 #include "UiComponents.h"
 
 class PatternEditor : public TimelineGraphComponent
@@ -27,6 +30,7 @@ public:
         clearButton.setButtonText("Clear");
         clearButton.onClick = [this] {
             hits.clear();
+            markers.clear();
             repaint();
 
             if (onHitsChanged)
@@ -58,6 +62,9 @@ public:
 
         if (gridBeatMs == newBeatMs && gridBeatsPerBar == newBeatsPerBar)
             return;
+
+        if (gridBeatMs > 0.0 && gridBeatMs != newBeatMs)
+            markers.scaleTimes(newBeatMs / gridBeatMs);
 
         gridBeatMs = newBeatMs;
         gridBeatsPerBar = newBeatsPerBar;
@@ -135,6 +142,8 @@ public:
         for (int row = 0; row < laneCount; ++row)
             rowForNote[static_cast<size_t>(kit[static_cast<size_t>(row)].note)] = row;
 
+        markers.draw(g, { geometry, axisY, rowH, viewEndMs, visibleMs, gridBeatMs, true });
+
         constexpr float crossHalf = 5.0f;
 
         for (const auto& hit : hits) {
@@ -175,20 +184,51 @@ public:
 private:
     void handleGraphTap(const juce::Point<float>& pos) override {
         const auto geometry = getGeometry();
+        const float graphX = geometry.getX();
+        const float graphW = geometry.getWidth();
+        const float graphRight = graphX + graphW;
+
+        const int markerLabel = markers.hitTestLabel(pos);
+
+        if (markerLabel >= 0) {
+            openMarkerDialog(markerLabel);
+            return;
+        }
+
+        const int laneCount = static_cast<int>(kit.size());
+        const float rowH = graphRowHeightFor(geometry.getHeight(), laneCount);
+        const float axisY = graphAxisYFor(geometry.getY(), geometry.getHeight(), rowH, laneCount);
+        const bool insideGraphX = pos.x >= graphX && pos.x <= graphRight;
+
+        if (insideGraphX && pos.y >= geometry.getY() && pos.y <= axisY) {
+            const int markerLine = markers.hitTestLine(pos.x, viewEndMs, visibleMs, geometry);
+
+            if (markerLine >= 0) {
+                markers.toggleSelection(static_cast<size_t>(markerLine));
+                repaint();
+                return;
+            }
+        }
+
         // 16px of slack left of the graph makes step 0 easy to hit.
         constexpr float startTolerance = 16.0f;
-
-        if (pos.x < geometry.getX() - startTolerance || pos.x > geometry.getRight())
-            return;
-
+        const bool nearGraphX = pos.x >= graphX - startTolerance && pos.x <= graphRight;
         const int row = laneIndexAtY(pos.y);
 
-        if (row < 0)
+        if (row >= 0 && nearGraphX) {
+            const int step = drumkick::patternStepAtTimeMs(xToTimeMs(pos.x), 0.0, gridBeatMs);
+            toggleHit(kit[static_cast<size_t>(row)].note, step);
+            repaint();
+            return;
+        }
+
+        if (! insideGraphX || pos.y < geometry.getY() || pos.y > getGraphArea().getBottom())
             return;
 
-        // x -> time -> 1/16 step; steps beyond the first bar create multi-bar patterns.
-        const int step = drumkick::patternStepAtTimeMs(xToTimeMs(pos.x), 0.0, gridBeatMs);
-        toggleHit(kit[static_cast<size_t>(row)].note, step);
+        const double snapOffsetMs = 8.0 / graphW * visibleMs;
+        const double markerTime = juce::jmax(
+            0.0, drumkick::snapToSixteenthMs(xToTimeMs(pos.x), 0.0, gridBeatMs, snapOffsetMs));
+        markers.add(markerTime);
         repaint();
     }
 
@@ -258,12 +298,64 @@ private:
             onHitsChanged();
     }
 
+    void openMarkerDialog(int index) {
+        markers.openDialog(this, index, [this](int i) { deleteBeforeMarker(i); },
+                           [this](int i) { deleteAfterMarker(i); }, [this] { repaint(); });
+    }
+
+    void deleteBeforeMarker(int index) {
+        if (index < 0 || index >= markers.count())
+            return;
+
+        const double markerTime = markers.at(static_cast<size_t>(index)).timeMs;
+        const size_t oldSize = hits.size();
+        hits.erase(std::remove_if(hits.begin(), hits.end(),
+                                  [this, markerTime](const drumkick::PatternHit& hit) {
+                                      return drumkick::patternStepToTimeMs(hit.step, 0.0, gridBeatMs)
+                                             < markerTime;
+                                  }),
+                   hits.end());
+        markers.eraseBefore(index);
+
+        if (hits.size() != oldSize && onHitsChanged)
+            onHitsChanged();
+
+        repaint();
+    }
+
+    void deleteAfterMarker(int index) {
+        if (index < 0 || index >= markers.count())
+            return;
+
+        const double markerTime = markers.at(static_cast<size_t>(index)).timeMs;
+        const size_t oldSize = hits.size();
+        hits.erase(std::remove_if(hits.begin(), hits.end(),
+                                  [this, markerTime](const drumkick::PatternHit& hit) {
+                                      return drumkick::patternStepToTimeMs(hit.step, 0.0, gridBeatMs)
+                                             > markerTime;
+                                  }),
+                   hits.end());
+        markers.eraseAfter(index);
+
+        if (hits.size() != oldSize && onHitsChanged)
+            onHitsChanged();
+
+        repaint();
+    }
+
     void fitViewToPattern() {
         // Resize the timeline to the full loop (rounded up to whole bars).
         int maxStep = -1;
 
         for (const auto& hit : hits)
             maxStep = juce::jmax(maxStep, hit.step);
+
+        const double stepMs = gridBeatMs * 0.25;
+
+        if (stepMs > 0.0)
+            for (const auto& marker : markers.all())
+                maxStep = juce::jmax(maxStep,
+                                     static_cast<int>(std::ceil(marker.timeMs / stepMs - 1e-9)));
 
         const int stepsPerBar = juce::jmax(1, gridBeatsPerBar) * 4;
         const int loopSteps = drumkick::patternLoopSteps(maxStep, stepsPerBar);
@@ -290,6 +382,18 @@ private:
         }
 
         root->setProperty("hits", hitsArray);
+
+        juce::Array<juce::var> markersArray;
+        const double stepMs = gridBeatMs * 0.25;
+
+        for (const auto& marker : markers.all()) {
+            juce::DynamicObject::Ptr obj = new juce::DynamicObject();
+            obj->setProperty("step", stepMs > 0.0 ? marker.timeMs / stepMs : 0.0);
+            obj->setProperty("label", marker.label);
+            markersArray.add(juce::var(obj.get()));
+        }
+
+        root->setProperty("markers", markersArray);
         return juce::JSON::toString(juce::var(root.get()), true);
     }
 
@@ -328,7 +432,29 @@ private:
             }
         }
 
+        std::vector<MarkerTrack::Marker> loadedMarkers;
+        const double stepMs = gridBeatMs * 0.25;
+
+        if (auto* markersArray = root->getProperty("markers").getArray()) {
+            for (const auto& item : *markersArray) {
+                auto* obj = item.getDynamicObject();
+
+                if (obj == nullptr)
+                    continue;
+
+                const auto stepVar = obj->getProperty("step");
+                const double step = static_cast<double>(stepVar);
+
+                if (stepVar.isVoid() || ! std::isfinite(step) || step < 0.0 || stepMs <= 0.0)
+                    continue;
+
+                const auto label = obj->getProperty("label").toString();
+                loadedMarkers.push_back({ 0, step * stepMs, label });
+            }
+        }
+
         hits = std::move(loadedHits);
+        markers.replaceLoaded(std::move(loadedMarkers));
         fitViewToPattern();
 
         if (onHitsChanged)
@@ -455,6 +581,7 @@ private:
     SettingsStore& settings;
     std::vector<drumkick::KitDrum> kit;
     std::vector<drumkick::PatternHit> hits;
+    MarkerTrack markers;
     double gridBeatMs = 500.0;
     int gridBeatsPerBar = drumkick::beatsPerBar;
     bool viewInitialised = false;

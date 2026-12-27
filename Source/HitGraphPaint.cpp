@@ -50,18 +50,6 @@ void HitGraph::paint(juce::Graphics& g) {
 
     const double beatMsSafe = juce::jmax(1.0, beatMs);
 
-    const auto intervalText = [&](double deltaMs) {
-        return barsMode ? juce::String(drumkick::formatNoteInterval(deltaMs, beatMsSafe))
-                        : juce::String(drumkick::formatSecondsInterval(deltaMs));
-    };
-
-    const auto drawArrow = [&](float fromX, float toX, bool pointsLeft, float y) {
-        g.drawLine(fromX, y, toX, y, 1.2f);
-        const float dir = pointsLeft ? 1.0f : -1.0f;
-        g.drawLine(toX, y, toX + dir * 3.5f, y - 2.5f, 1.2f);
-        g.drawLine(toX, y, toX + dir * 3.5f, y + 2.5f, 1.2f);
-    };
-
     drawTimelineGrid(g, geometry, axisY, viewEndMs, visibleMs,
                      { gridOriginMs, beatMs, gridBeatsPerBar, barsMode });
 
@@ -106,110 +94,7 @@ void HitGraph::paint(juce::Graphics& g) {
     const float intervalFontSize = rowH >= 28.0f ? 10.0f : 9.0f;
     const juce::Font intervalFont { juce::FontOptions(intervalFontSize) };
 
-    const auto drawIntervalLabel = [&](float x1, float x2, double deltaMs, float y, float clearance,
-                                       juce::Colour arrowColour, juce::Colour textColour) {
-        if (deltaMs <= 0.0)
-            return;
-
-        if (x1 < graphX + 2.0f || x2 > graphX + graphW - 2.0f)
-            return;
-
-        const juce::String text = intervalText(deltaMs);
-        const float textW = juce::GlyphArrangement::getStringWidth(intervalFont, text);
-        const float gap = x2 - x1;
-        const float minArrow = 7.0f;
-        const float labelPad = 5.0f;
-        const float need = textW + 2.0f * labelPad + 2.0f * minArrow + 2.0f * clearance;
-
-        if (gap < need)
-            return;
-
-        const float midX = (x1 + x2) * 0.5f;
-        const float labelLeft = midX - textW * 0.5f;
-        const float labelRight = midX + textW * 0.5f;
-        const float leftArrowEnd = x1 + clearance;
-        const float rightArrowEnd = x2 - clearance;
-        const float leftArrowStart = labelLeft - labelPad;
-        const float rightArrowStart = labelRight + labelPad;
-
-        if (leftArrowStart - leftArrowEnd < minArrow || rightArrowEnd - rightArrowStart < minArrow)
-            return;
-
-        g.setColour(arrowColour);
-        drawArrow(leftArrowStart, leftArrowEnd, true, y);
-        drawArrow(rightArrowStart, rightArrowEnd, false, y);
-
-        g.setColour(juce::Colour(0xff15171c));
-        g.fillRect(juce::Rectangle<float>(labelLeft - 2.0f, y - 7.0f, textW + 4.0f, 14.0f));
-        g.setColour(textColour);
-        g.setFont(intervalFont);
-        g.drawText(text, juce::roundToInt(labelLeft), juce::roundToInt(y - 7.0f),
-                   juce::jmax(1, juce::roundToInt(textW) + 1), 14, juce::Justification::centred);
-    };
-
-    markerLabelBounds.assign(markers.size(), {});
-
-    for (size_t i = 0; i < markers.size(); ++i) {
-        const float x = xForTime(markers[i].timeMs);
-
-        if (x < graphX || x > graphX + graphW)
-            continue;
-
-        const bool selected = isMarkerSelected(i);
-        const float lineWidth = selected ? 2.0f : 1.0f;
-        g.setColour(selected ? juce::Colour(0xffffd166) : juce::Colour(0xffd9a441));
-        g.fillRect(x - lineWidth * 0.5f, graphTop, lineWidth, axisY - graphTop);
-
-        const auto& label = markers[i].label.isNotEmpty() ? markers[i].label : juce::String("M");
-        const float textW = juce::GlyphArrangement::getStringWidth(intervalFont, label);
-        const float boxW = textW + 10.0f;
-        const float boxH = 15.0f;
-        const float boxX = juce::jlimit(graphX, juce::jmax(graphX, graphX + graphW - boxW), x - boxW * 0.5f);
-        const juce::Rectangle<float> box(boxX, axisY + 19.0f, boxW, boxH);
-        markerLabelBounds[i] = box.expanded(7.0f, 6.0f);
-
-        g.setColour(selected ? juce::Colour(0xff3a2c12) : juce::Colour(0xff20242c));
-        g.fillRoundedRectangle(box, 3.0f);
-        g.setColour(selected ? juce::Colour(0xffffb84d) : juce::Colour(0xff5f6b82));
-        g.drawRoundedRectangle(box, 3.0f, 1.0f);
-        g.setColour(selected ? juce::Colour(0xffffffff) : juce::Colour(0xffe6eaf0));
-        g.setFont(intervalFont);
-        g.drawText(label, box.toNearestInt(), juce::Justification::centred);
-    }
-
-    for (size_t i = 0; i + 1 < markers.size(); ++i) {
-        const float x1 = xForTime(markers[i].timeMs);
-        const float x2 = xForTime(markers[i + 1].timeMs);
-        drawIntervalLabel(x1, x2, markers[i + 1].timeMs - markers[i].timeMs, axisY - 8.0f, 4.0f,
-                          juce::Colour(0xff9aa6ba), juce::Colour(0xfff2f5fa));
-    }
-
-    if (selectedMarkerIds.size() == 2) {
-        int first = -1;
-        int second = -1;
-
-        for (size_t i = 0; i < markers.size(); ++i) {
-            if (! isMarkerSelected(i))
-                continue;
-
-            if (first < 0) {
-                first = static_cast<int>(i);
-            }
-            else {
-                second = static_cast<int>(i);
-                break;
-            }
-        }
-
-        if (first >= 0 && second >= 0) {
-            const auto& a = markers[static_cast<size_t>(first)];
-            const auto& b = markers[static_cast<size_t>(second)];
-            const float x1 = xForTime(a.timeMs);
-            const float x2 = xForTime(b.timeMs);
-            drawIntervalLabel(x1, x2, b.timeMs - a.timeMs, axisY - 8.0f - rowH / 3.0f, 4.0f,
-                              juce::Colour(0xffffd166), juce::Colour(0xffffd166));
-        }
-    }
+    markers.draw(g, { geometry, axisY, rowH, viewEndMs, visibleMs, beatMsSafe, barsMode });
 
     {
         juce::Graphics::ScopedSaveState state(g);
@@ -291,8 +176,9 @@ void HitGraph::paint(juce::Graphics& g) {
 
             if (lastTime >= 0.0 && hit.timeMs > lastTime
                 && lastX >= graphX + radius && x <= graphX + graphW - radius)
-                drawIntervalLabel(lastX, x, hit.timeMs - lastTime, y, radius + 4.0f,
-                                  juce::Colour(0xff9aa6ba), juce::Colour(0xfff2f5fa));
+                drawIntervalLabel(g, intervalFont, lastX, x, hit.timeMs - lastTime, y,
+                                  radius + 4.0f, juce::Colour(0xff9aa6ba),
+                                  juce::Colour(0xfff2f5fa), beatMsSafe, barsMode, graphX, graphW);
 
             lastTime = hit.timeMs;
             lastX = x;
@@ -321,11 +207,11 @@ void HitGraph::paint(juce::Graphics& g) {
 }
 
 void HitGraph::handleGraphTap(const juce::Point<float>& pos) {
-    for (size_t i = 0; i < markerLabelBounds.size() && i < markers.size(); ++i) {
-        if (markerLabelBounds[i].contains(pos)) {
-            openMarkerDialog(static_cast<int>(i));
-            return;
-        }
+    const int labelIndex = markers.hitTestLabel(pos);
+
+    if (labelIndex >= 0) {
+        openMarkerDialog(labelIndex);
+        return;
     }
 
     const auto geometry = getGeometry();
@@ -351,13 +237,12 @@ void HitGraph::handleGraphTap(const juce::Point<float>& pos) {
         return;
 
     // Tap priority: marker label, marker line, nearest hit, then snapped free time.
-    for (size_t i = 0; i < markers.size(); ++i) {
-        const float markerX = xForTime(markers[i].timeMs);
+    const int lineIndex = markers.hitTestLine(pos.x, viewEndMs, visibleMs, geometry);
 
-        if (std::abs(pos.x - markerX) <= 10.0f) {
-            toggleMarkerSelection(i);
-            return;
-        }
+    if (lineIndex >= 0) {
+        markers.toggleSelection(static_cast<size_t>(lineIndex));
+        repaint();
+        return;
     }
 
     std::array<int, 128> rowForNote;
@@ -403,5 +288,6 @@ void HitGraph::handleGraphTap(const juce::Point<float>& pos) {
     const double snapOffsetMs = 8.0 / graphW * visibleMs;
     const double snappedTimeMs = drumkick::snapToSixteenthMs(clickTimeMs, gridOriginMs, beatMs,
                                                              snapOffsetMs);
-    addMarker(foundNote ? bestTime : snappedTimeMs);
+    markers.add(foundNote ? bestTime : snappedTimeMs);
+    repaint();
 }

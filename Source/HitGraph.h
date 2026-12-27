@@ -11,6 +11,7 @@
 
 #include "DrumLogic.h"
 #include "TimelineGraph.h"
+#include "TimelineMarkers.h"
 #include "UiComponents.h"
 
 class HitGraph : public TimelineGraphComponent
@@ -22,12 +23,6 @@ public:
     struct Hit {
         int note;
         double timeMs;
-    };
-
-    struct Marker {
-        int id;
-        double timeMs;
-        juce::String label;
     };
 
     HitGraph() {
@@ -77,7 +72,7 @@ public:
                 double endMs = lastNoteMs;
 
                 if (endMs < 0.0)
-                    for (const auto& marker : markers)
+                    for (const auto& marker : markers.all())
                         endMs = juce::jmax(endMs, marker.timeMs);
 
                 if (endMs < 0.0)
@@ -98,9 +93,6 @@ public:
                 }
 
                 markers.clear();
-                selectedMarkerIds.clear();
-                nextMarkerId = 1;
-                nextMarkerNumber = 1;
                 liveEndMs = juce::Time::getMillisecondCounterHiRes();
                 viewEndMs = drumkick::centeredViewEndMs(liveEndMs, visibleMs);
                 gridOriginMs = liveEndMs;
@@ -338,60 +330,11 @@ private:
                               enabledIndices[static_cast<size_t>(to)]);
     }
 
-    bool isMarkerSelected(size_t index) const {
-        if (index >= markers.size())
-            return false;
-
-        const int id = markers[index].id;
-        return std::find(selectedMarkerIds.begin(), selectedMarkerIds.end(), id)
-               != selectedMarkerIds.end();
-    }
-
-    void toggleMarkerSelection(size_t index) {
-        if (index >= markers.size())
-            return;
-
-        // At most two markers stay selected; the oldest selection drops first.
-        const int id = markers[index].id;
-        auto it = std::find(selectedMarkerIds.begin(), selectedMarkerIds.end(), id);
-
-        if (it != selectedMarkerIds.end()) {
-            selectedMarkerIds.erase(it);
-        }
-        else {
-            if (selectedMarkerIds.size() >= 2)
-                selectedMarkerIds.erase(selectedMarkerIds.begin());
-
-            selectedMarkerIds.push_back(id);
-        }
-
-        repaint();
-    }
-
-    void pruneMarkerSelection() {
-        selectedMarkerIds.erase(
-            std::remove_if(selectedMarkerIds.begin(), selectedMarkerIds.end(), [this](int id) {
-                return std::none_of(markers.begin(), markers.end(),
-                                    [id](const Marker& marker) { return marker.id == id; });
-            }),
-            selectedMarkerIds.end());
-    }
-
-    void addMarker(double timeMs) {
-        auto it = std::lower_bound(markers.begin(), markers.end(), timeMs,
-                                   [](const Marker& marker, double t) { return marker.timeMs < t; });
-        markers.insert(it, { nextMarkerId++, timeMs, "M" + juce::String(nextMarkerNumber++) });
-        selectedMarkerIds.clear();
-        repaint();
-    }
-
     void deleteBefore(int index);
 
     void deleteAfter(int index);
 
     void openMarkerDialog(int index);
-
-    void finishMarkerDialog(int index, int result);
 
     void handleGraphTap(const juce::Point<float>& pos) override;
 
@@ -403,12 +346,7 @@ private:
     std::vector<double> lastHitTimeScratch;
     std::vector<float> lastHitXScratch;
 
-    std::vector<Marker> markers;
-    std::vector<juce::Rectangle<float>> markerLabelBounds;
-    std::vector<int> selectedMarkerIds;
-    int nextMarkerId = 1;
-    int nextMarkerNumber = 1;
-    std::unique_ptr<juce::AlertWindow> markerDialog;
+    MarkerTrack markers;
 
     std::vector<drumkick::PatternHit> patternOverlayHits;
     double lastPruneMs = 0.0;

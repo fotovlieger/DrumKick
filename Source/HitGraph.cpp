@@ -35,7 +35,7 @@ juce::String HitGraph::serializeSession(double bpm, int meter, bool bars) const 
 
     juce::Array<juce::var> markersArray;
 
-    for (const auto& marker : markers) {
+    for (const auto& marker : markers.all()) {
         juce::DynamicObject::Ptr obj = new juce::DynamicObject();
         obj->setProperty("time", marker.timeMs - origin);
         obj->setProperty("label", marker.label);
@@ -86,12 +86,7 @@ bool HitGraph::loadSession(const juce::String& json, double& bpmOut, int& meterO
         }
     }
 
-    struct LoadedMarker {
-        double relTimeMs;
-        juce::String label;
-    };
-
-    std::vector<LoadedMarker> loadedMarkers;
+    std::vector<MarkerTrack::Marker> loadedMarkers;
 
     if (auto* markersArray = root->getProperty("markers").getArray()) {
         for (const auto& item : *markersArray) {
@@ -102,7 +97,7 @@ bool HitGraph::loadSession(const juce::String& json, double& bpmOut, int& meterO
 
             const double rel = static_cast<double>(obj->getProperty("time"));
             const auto label = obj->getProperty("label").toString();
-            loadedMarkers.push_back({ rel, label.isNotEmpty() ? label : juce::String("M") });
+            loadedMarkers.push_back({ 0, rel, label });
             maxRel = juce::jmax(maxRel, rel);
         }
     }
@@ -126,16 +121,10 @@ bool HitGraph::loadSession(const juce::String& json, double& bpmOut, int& meterO
                   [](const Hit& a, const Hit& b) { return a.timeMs < b.timeMs; });
     }
 
-    markers.clear();
-    nextMarkerId = 1;
-    std::sort(loadedMarkers.begin(), loadedMarkers.end(),
-              [](const LoadedMarker& a, const LoadedMarker& b) { return a.relTimeMs < b.relTimeMs; });
+    for (auto& loaded : loadedMarkers)
+        loaded.timeMs += newOrigin;
 
-    for (const auto& loaded : loadedMarkers)
-        markers.push_back({ nextMarkerId++, newOrigin + loaded.relTimeMs, loaded.label });
-
-    selectedMarkerIds.clear();
-    nextMarkerNumber = static_cast<int>(markers.size()) + 1;
+    markers.replaceLoaded(std::move(loadedMarkers));
     gridOriginMs = newOrigin;
 
     if (onTimeOriginChanged)
@@ -146,10 +135,10 @@ bool HitGraph::loadSession(const juce::String& json, double& bpmOut, int& meterO
 }
 
 void HitGraph::deleteBefore(int index) {
-    if (index < 0 || index >= static_cast<int>(markers.size()))
+    if (index < 0 || index >= markers.count())
         return;
 
-    const double markerTime = markers[static_cast<size_t>(index)].timeMs;
+    const double markerTime = markers.at(static_cast<size_t>(index)).timeMs;
     {
         const juce::SpinLock::ScopedLockType lock(hitLock);
         hits.erase(std::remove_if(hits.begin(), hits.end(),
@@ -157,10 +146,7 @@ void HitGraph::deleteBefore(int index) {
                    hits.end());
     }
 
-    markers.erase(std::remove_if(markers.begin(), markers.end(),
-                                 [markerTime](const Marker& marker) { return marker.timeMs < markerTime; }),
-                  markers.end());
-    selectedMarkerIds.clear();
+    markers.eraseBefore(index);
 
     // The old origin was probably one of the deleted events; recompute it from
     // the earliest remaining hit/marker so the grid stays attached to content.
@@ -172,7 +158,7 @@ void HitGraph::deleteBefore(int index) {
             origin = juce::jmin(origin, hit.timeMs);
     }
 
-    for (const auto& marker : markers)
+    for (const auto& marker : markers.all())
         origin = juce::jmin(origin, marker.timeMs);
 
     if (origin < std::numeric_limits<double>::max()) {
@@ -186,10 +172,10 @@ void HitGraph::deleteBefore(int index) {
 }
 
 void HitGraph::deleteAfter(int index) {
-    if (index < 0 || index >= static_cast<int>(markers.size()))
+    if (index < 0 || index >= markers.count())
         return;
 
-    const double markerTime = markers[static_cast<size_t>(index)].timeMs;
+    const double markerTime = markers.at(static_cast<size_t>(index)).timeMs;
     {
         const juce::SpinLock::ScopedLockType lock(hitLock);
         hits.erase(std::remove_if(hits.begin(), hits.end(),
@@ -197,66 +183,11 @@ void HitGraph::deleteAfter(int index) {
                    hits.end());
     }
 
-    markers.erase(std::remove_if(markers.begin(), markers.end(),
-                                 [markerTime](const Marker& marker) { return marker.timeMs > markerTime; }),
-                  markers.end());
-    selectedMarkerIds.clear();
+    markers.eraseAfter(index);
     repaint();
 }
 
 void HitGraph::openMarkerDialog(int index) {
-    if (index < 0 || index >= static_cast<int>(markers.size()) || markerDialog != nullptr)
-        return;
-
-    auto window = std::make_unique<juce::AlertWindow>("Edit marker", "Marker label",
-                                                         juce::MessageBoxIconType::NoIcon, this);
-    window->addTextEditor("label", markers[static_cast<size_t>(index)].label);
-    window->addButton("OK", 1, juce::KeyPress(juce::KeyPress::returnKey));
-    window->addButton("Delete", 2);
-    window->addButton("Delete before", 3);
-    window->addButton("Delete after", 4);
-    window->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
-    markerDialog = std::move(window);
-
-    // deleteWhenDismissed=false: markerDialog owns the window and
-    // finishMarkerDialog() deletes it once the modal callback fires.
-    juce::Component::SafePointer<HitGraph> safeThis(this);
-    markerDialog->enterModalState(true,
-                                  juce::ModalCallbackFunction::create([safeThis, index](int result) {
-                                      if (safeThis == nullptr)
-                                          return;
-
-                                      safeThis->finishMarkerDialog(index, result);
-                                  }),
-                                  false);
-}
-
-void HitGraph::finishMarkerDialog(int index, int result) {
-    if (markerDialog == nullptr)
-        return;
-
-    const auto text = markerDialog->getTextEditorContents("label").trim();
-    markerDialog.reset();
-
-    if (index < 0 || index >= static_cast<int>(markers.size())) {
-        repaint();
-        return;
-    }
-
-    // AlertWindow result codes: 1=OK, 2=Delete, 3=Delete before, 4=Delete after.
-    if (result == 1 || result == 3 || result == 4)
-        markers[static_cast<size_t>(index)].label = text.isNotEmpty() ? text : juce::String("M");
-
-    if (result == 2) {
-        markers.erase(markers.begin() + index);
-        pruneMarkerSelection();
-    }
-    else if (result == 3) {
-        deleteBefore(index);
-    }
-    else if (result == 4) {
-        deleteAfter(index);
-    }
-
-    repaint();
+    markers.openDialog(this, index, [this](int i) { deleteBefore(i); },
+                       [this](int i) { deleteAfter(i); }, [this] { repaint(); });
 }

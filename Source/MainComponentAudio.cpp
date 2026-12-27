@@ -140,6 +140,12 @@ void MainComponent::updateStartButton() {
 
     if (loadButton.isEnabled() != stopped)
         loadButton.setEnabled(stopped);
+
+    if (patternButton.isEnabled() != stopped)
+        patternButton.setEnabled(stopped);
+
+    if (kitButton.isEnabled() != stopped)
+        kitButton.setEnabled(stopped);
 }
 
 void MainComponent::setMetronomeRunning(bool shouldRun) {

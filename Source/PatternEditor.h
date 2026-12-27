@@ -28,15 +28,12 @@ public:
         addAndMakeVisible(saveAsButton);
 
         clearButton.setButtonText("Clear");
-        clearButton.onClick = [this] {
-            hits.clear();
-            markers.clear();
-            repaint();
-
-            if (onHitsChanged)
-                onHitsChanged();
-        };
+        clearButton.onClick = [this] { clearPattern(); };
         addAndMakeVisible(clearButton);
+
+        importSessionButton.setButtonText("Import Session");
+        importSessionButton.onClick = [this] { chooseImportSessionFile(); };
+        addAndMakeVisible(importSessionButton);
 
         doneButton.setButtonText("Done");
         doneButton.onClick = [this] {
@@ -179,6 +176,8 @@ public:
         saveButton.setBounds(top.removeFromRight(64).reduced(0, 8));
         top.removeFromRight(6);
         loadButton.setBounds(top.removeFromRight(64).reduced(0, 8));
+        top.removeFromRight(6);
+        importSessionButton.setBounds(top.removeFromRight(116).reduced(0, 8));
     }
 
 private:
@@ -463,6 +462,67 @@ private:
         return true;
     }
 
+    void clearPattern() {
+        hits.clear();
+        markers.clear();
+        repaint();
+
+        if (onHitsChanged)
+            onHitsChanged();
+    }
+
+    bool importSession(const juce::String& json) {
+        const auto parsed = juce::JSON::parse(json);
+        auto* root = parsed.getDynamicObject();
+
+        if (root == nullptr || root->getProperty("format").toString() != "DrumKickSession")
+            return false;
+
+        const auto bpmVar = root->getProperty("bpm");
+        const double bpm = juce::jlimit(40.0, 240.0,
+                                        bpmVar.isVoid() ? 120.0 : static_cast<double>(bpmVar));
+        const double beatMs = 60000.0 / bpm;
+        std::vector<drumkick::PatternHit> importedHits;
+
+        if (auto* notesArray = root->getProperty("notes").getArray()) {
+            for (const auto& item : *notesArray) {
+                auto* obj = item.getDynamicObject();
+
+                if (obj == nullptr)
+                    continue;
+
+                const int note = static_cast<int>(obj->getProperty("note"));
+                const auto timeVar = obj->getProperty("time");
+                const double relTimeMs = static_cast<double>(timeVar);
+
+                if (note < 0 || note >= 128 || timeVar.isVoid() || ! std::isfinite(relTimeMs))
+                    continue;
+
+                const int step = drumkick::patternStepAtTimeMs(relTimeMs, 0.0, beatMs);
+
+                if (step < 0 || step >= drumkick::patternClickStepCapacity)
+                    continue;
+
+                const bool duplicate = std::any_of(
+                    importedHits.begin(), importedHits.end(),
+                    [note, step](const drumkick::PatternHit& hit) {
+                        return hit.note == note && hit.step == step;
+                    });
+
+                if (! duplicate)
+                    importedHits.push_back({ note, step });
+            }
+        }
+
+        hits = std::move(importedHits);
+        fitViewToPattern();
+
+        if (onHitsChanged)
+            onHitsChanged();
+
+        return true;
+    }
+
     bool useNativeFileChooser() const {
        #if JUCE_ANDROID
         return false;
@@ -548,6 +608,37 @@ private:
                                  });
     }
 
+    juce::File sessionsDirectory() const {
+        return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
+            .getChildFile("sessions");
+    }
+
+    void chooseImportSessionFile() {
+        clearPattern();
+        const auto dir = sessionsDirectory();
+        fileChooser = std::make_unique<juce::FileChooser>("Import session", dir, "*.js",
+                                                          useNativeFileChooser(), false, this);
+        juce::Component::SafePointer<PatternEditor> safeThis(this);
+        fileChooser->launchAsync(juce::FileBrowserComponent::openMode
+                                     | juce::FileBrowserComponent::canSelectFiles,
+                                 [safeThis](const juce::FileChooser& chooser) {
+                                     if (safeThis == nullptr)
+                                         return;
+
+                                     const auto file = chooser.getResult();
+
+                                     if (! file.existsAsFile())
+                                         return;
+
+                                     if (! safeThis->importSession(file.loadFileAsString())) {
+                                         juce::AlertWindow::showMessageBoxAsync(
+                                             juce::MessageBoxIconType::WarningIcon,
+                                             "Import failed", "Could not read " + file.getFileName(),
+                                             "OK", safeThis.getComponent());
+                                     }
+                                 });
+    }
+
     void chooseLoadFile() {
         const auto dir = rememberedDirectory();
         fileChooser = std::make_unique<juce::FileChooser>("Load pattern", dir, "*.drumpat",
@@ -591,5 +682,6 @@ private:
     juce::TextButton saveButton;
     juce::TextButton saveAsButton;
     juce::TextButton clearButton;
+    juce::TextButton importSessionButton;
     juce::TextButton doneButton;
 };

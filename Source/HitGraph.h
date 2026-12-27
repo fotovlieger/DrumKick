@@ -26,7 +26,9 @@ public:
     };
 
     HitGraph() {
-        liveEndMs = viewEndMs = stoppedEndMs = juce::Time::getMillisecondCounterHiRes();
+        liveEndMs = juce::Time::getMillisecondCounterHiRes();
+        viewEndMs = drumkick::cursorViewEndMs(liveEndMs, visibleMs);
+        stoppedEndMs = viewEndMs;
         visibleScratch.reserve(512);
         lanesScratch.reserve(32);
 
@@ -58,28 +60,7 @@ public:
 
         if (shouldStop) {
             if (! stopped.load(std::memory_order_relaxed)) {
-                // Anchor the frozen view on the last event rather than "now" so
-                // the take doesn't get empty trailing space after stopping.
-                const double nowMs = juce::Time::getMillisecondCounterHiRes();
-                double lastNoteMs = -1.0;
-                {
-                    const juce::SpinLock::ScopedLockType lock(hitLock);
-
-                    for (const auto& hit : hits)
-                        lastNoteMs = juce::jmax(lastNoteMs, hit.timeMs);
-                }
-
-                double endMs = lastNoteMs;
-
-                if (endMs < 0.0)
-                    for (const auto& marker : markers.all())
-                        endMs = juce::jmax(endMs, marker.timeMs);
-
-                if (endMs < 0.0)
-                    endMs = nowMs;
-
-                viewEndMs = endMs;
-                stoppedEndMs = endMs;
+                fitStoppedView(juce::Time::getMillisecondCounterHiRes());
                 stopped.store(true, std::memory_order_relaxed);
                 changed = true;
             }
@@ -94,7 +75,7 @@ public:
 
                 markers.clear();
                 liveEndMs = juce::Time::getMillisecondCounterHiRes();
-                viewEndMs = drumkick::centeredViewEndMs(liveEndMs, visibleMs);
+                viewEndMs = drumkick::cursorViewEndMs(liveEndMs, visibleMs);
                 gridOriginMs = liveEndMs;
 
                 if (onTimeOriginChanged)
@@ -155,6 +136,11 @@ public:
 
         if (stopped.load(std::memory_order_relaxed))
             repaint();
+    }
+
+    void fitStoppedViewToContent() {
+        fitStoppedView(-1.0);
+        repaint();
     }
 
     juce::String serializeSession(double bpm, int meter, bool bars) const;
@@ -247,16 +233,50 @@ public:
     }
 
     double getLiveViewEndMs() const override {
-        return drumkick::centeredViewEndMs(liveEndMs, visibleMs);
+        return drumkick::cursorViewEndMs(liveEndMs, visibleMs);
     }
 
 private:
+    double latestSessionEventMs() const {
+        double endMs = -1.0;
+        {
+            const juce::SpinLock::ScopedLockType lock(hitLock);
+
+            for (const auto& hit : hits)
+                endMs = juce::jmax(endMs, hit.timeMs);
+        }
+
+        for (const auto& marker : markers.all())
+            endMs = juce::jmax(endMs, marker.timeMs);
+
+        return endMs;
+    }
+
+    void fitStoppedView(double fallbackEndMs) {
+        const double patternSpan = drumkick::patternLoopDurationMs(patternOverlayHits, beatMs,
+                                                                   gridBeatsPerBar);
+        const double patternEnd = patternSpan > 0.0 ? gridOriginMs + patternSpan : -1.0;
+        double contentEnd = juce::jmax(latestSessionEventMs(), patternEnd);
+        const bool hasContent = contentEnd >= 0.0;
+
+        if (! hasContent)
+            contentEnd = fallbackEndMs;
+
+        if (hasContent && contentEnd > gridOriginMs)
+            visibleMs = clampVisibleForComponent(
+                drumkick::visibleMsToFitFromCursor(contentEnd - gridOriginMs));
+
+        viewEndMs = drumkick::cursorViewEndMs(gridOriginMs, visibleMs);
+        stoppedEndMs = hasContent || fallbackEndMs >= 0.0 ? juce::jmax(contentEnd, viewEndMs)
+                                                          : viewEndMs;
+    }
+
     void tick(double frameMs) {
         if (stopped.load(std::memory_order_relaxed))
             return;
 
         liveEndMs = frameMs;
-        viewEndMs = drumkick::centeredViewEndMs(liveEndMs, visibleMs);
+        viewEndMs = drumkick::cursorViewEndMs(liveEndMs, visibleMs);
 
         // Prune on a timer rather than per hit; the graph only renders bufferMs.
         if (frameMs - lastPruneMs >= 500.0) {
@@ -338,7 +358,7 @@ private:
 
     void handleGraphTap(const juce::Point<float>& pos) override;
 
-    juce::SpinLock hitLock;
+    mutable juce::SpinLock hitLock;
     std::vector<Hit> hits;
     std::vector<drumkick::KitDrum> kit;
     std::vector<Hit> visibleScratch;

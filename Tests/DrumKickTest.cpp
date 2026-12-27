@@ -58,7 +58,14 @@ int main() {
     assert(clampVisibleMs(100.0) == minVisibleMs);
     assert(clampVisibleMs(500000.0) == maxVisibleMs);
     assert(clampVisibleMs(5000.0) == 5000.0);
-    assert(centeredViewEndMs(1000.0, 5000.0) == 3500.0);
+    assert(std::abs(cursorViewEndMs(1000.0, 5000.0) - (1000.0 + 5000.0 * 2.0 / 3.0)) < 1e-9);
+    assert(std::abs(visibleMsToFitFromCursor(3000.0) - 4500.0) < 1e-9);
+    {
+        const double cursorMs = 1000.0, visibleMs = 5000.0;
+        const double endMs = cursorViewEndMs(cursorMs, visibleMs);
+        const double fraction = (cursorMs - (endMs - visibleMs)) / visibleMs;
+        assert(std::abs(fraction - 1.0 / 3.0) < 1e-9);
+    }
     assert(displayBarNumber(-2) == -2);
     assert(displayBarNumber(-1) == -1);
     assert(displayBarNumber(0) == 1);
@@ -130,6 +137,9 @@ int main() {
     }
     // Pattern step <-> time mapping.
     assert(patternStepsPerBar == 16);
+    assert(patternLoopDurationMs({}, 500.0, 4) == 0.0);
+    assert(std::abs(patternLoopDurationMs({ { 36, 0 } }, 500.0, 4) - 2000.0) < 1e-9);
+    assert(std::abs(patternLoopDurationMs({ { 36, 16 } }, 500.0, 4) - 4000.0) < 1e-9);
     assert(std::abs(patternStepToTimeMs(4, 0.0, 500.0) - 500.0) < 1e-9);
     assert(patternStepAtTimeMs(500.0, 0.0, 500.0) == 4);
     assert(patternStepAtTimeMs(0.0, 0.0, 500.0) == 0);

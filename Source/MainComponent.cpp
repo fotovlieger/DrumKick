@@ -137,6 +137,10 @@ MainComponent::MainComponent() {
 
     patternEditor.onDone = [this] { showPatternEditor(false); };
     patternEditor.onHitsChanged = [this] { updatePatternSteps(); };
+    patternEditor.onPatternLoaded = [this] {
+        if (graph.isStopped())
+            graph.fitStoppedViewToContent();
+    };
     addChildComponent(patternEditor);
 
     kitEditor.onDone = [this] { showKitEditor(false); };

@@ -102,13 +102,19 @@ bool HitGraph::loadSession(const juce::String& json, double& bpmOut, int& meterO
         }
     }
 
-    // maxRel is the span from origin to the last event; anchoring the origin to
-    // viewEndMs - maxRel makes the whole take fill the view ending at the current edge.
-    const double newOrigin = viewEndMs - maxRel;
-    stoppedEndMs = viewEndMs;
+    const double patternSpan = drumkick::patternLoopDurationMs(patternOverlayHits,
+                                                               60000.0 / bpmOut, meterOut);
+    const double contentSpan = juce::jmax(maxRel, patternSpan);
+    const double anchorEnd = viewEndMs;
+    double newOrigin = anchorEnd - contentSpan;
 
-    if (maxRel > 0.0)
-        visibleMs = clampVisibleForComponent(maxRel);
+    if (contentSpan > 0.0)
+        visibleMs = clampVisibleForComponent(drumkick::visibleMsToFitFromCursor(contentSpan));
+    else
+        newOrigin = anchorEnd - visibleMs * (2.0 / 3.0);
+
+    viewEndMs = drumkick::cursorViewEndMs(newOrigin, visibleMs);
+    stoppedEndMs = juce::jmax(anchorEnd, viewEndMs);
 
     {
         const juce::SpinLock::ScopedLockType lock(hitLock);

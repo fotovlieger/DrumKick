@@ -109,15 +109,9 @@ void HitGraph::paint(juce::Graphics& g) {
             // The pattern repeats every loopSteps; tile it across the visible
             // window as X marks. The 4000-repetition cap keeps zoomed-far-out
             // views (tiny loopMs) from turning into a huge nested loop.
-            const int stepsPerBar = gridBeatsPerBar * 4;
-            long long maxStep = 0;
-
-            for (const auto& hit : patternOverlayHits)
-                maxStep = juce::jmax(maxStep, static_cast<long long>(hit.step));
-
-            const long long loopSteps = ((maxStep / stepsPerBar) + 1) * stepsPerBar;
             const double stepMs = beatMs * 0.25;
-            const double loopMs = static_cast<double>(loopSteps) * stepMs;
+            const double loopMs = drumkick::patternLoopDurationMs(patternOverlayHits, beatMs,
+                                                                 gridBeatsPerBar);
 
             if (loopMs > 0.0) {
                 const double leftTime = viewEndMs - visibleMs;
@@ -199,8 +193,9 @@ void HitGraph::paint(juce::Graphics& g) {
         }
     }
 
-    if (! stopped.load(std::memory_order_relaxed)) {
-        const float cursorX = static_cast<float>(juce::roundToInt(graphX + graphW * 0.5f));
+    const double cursorTimeMs = stopped.load(std::memory_order_relaxed) ? gridOriginMs : liveEndMs;
+    const float cursorX = static_cast<float>(juce::roundToInt(xForTime(cursorTimeMs)));
+    if (cursorX >= graphX && cursorX <= graphX + graphW) {
         g.setColour(juce::Colours::white);
         g.fillRect(cursorX, graphTop, 1.0f, axisY - graphTop);
     }

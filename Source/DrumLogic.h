@@ -95,6 +95,27 @@ namespace drumkick {
         return ((maxStep / stepsPerBar) + 1) * stepsPerBar;
     }
 
+    inline double patternLoopDurationMs(const std::vector<PatternHit>& hits, double beatMs,
+                                        int beatsPerBar) {
+        if (beatMs <= 0.0)
+            return 0.0;
+
+        int maxStep = -1;
+
+        for (const auto& hit : hits) {
+            if (hit.note < 0 || hit.note >= 128 || hit.step < 0)
+                continue;
+
+            maxStep = std::max(maxStep, hit.step);
+        }
+
+        if (maxStep < 0)
+            return 0.0;
+
+        const int stepsPerBar = std::max(1, beatsPerBar) * 4;
+        return static_cast<double>(patternLoopSteps(maxStep, stepsPerBar)) * beatMs * 0.25;
+    }
+
     struct MidiHit {
         int note = 0;
         double timeMs = 0.0;
@@ -173,8 +194,12 @@ namespace drumkick {
         return std::clamp(visibleMs, minVisibleMs, maxVisibleMs);
     }
 
-    inline double centeredViewEndMs(double nowMs, double visibleMs) {
-        return nowMs + visibleMs * 0.5;
+    inline double cursorViewEndMs(double cursorMs, double visibleMs) {
+        return cursorMs + visibleMs * (2.0 / 3.0);
+    }
+
+    inline double visibleMsToFitFromCursor(double spanMs) {
+        return spanMs * 1.5;
     }
 
     inline long long displayBarNumber(long long barIndex) {

@@ -45,6 +45,7 @@ public:
 
     std::function<void()> onDone;
     std::function<void()> onHitsChanged;
+    std::function<void()> onPatternLoaded;
 
     void setKit(const std::vector<drumkick::KitDrum>& newKit) {
         // Hits are intentionally kept when their drum disappears from the kit;
@@ -67,10 +68,10 @@ public:
         gridBeatsPerBar = newBeatsPerBar;
 
         if (! viewInitialised) {
-            // First layout: one bar wide, with time 0 at the left edge.
             viewInitialised = true;
-            visibleMs = clampVisibleForComponent(gridBeatMs * gridBeatsPerBar);
-            viewEndMs = visibleMs;
+            visibleMs = clampVisibleForComponent(
+                drumkick::visibleMsToFitFromCursor(gridBeatMs * gridBeatsPerBar));
+            viewEndMs = drumkick::cursorViewEndMs(0.0, visibleMs);
         }
         else {
             visibleMs = clampVisibleForComponent(visibleMs);
@@ -236,7 +237,7 @@ private:
     }
 
     double constrainViewEnd(double endMs, double visible) const override {
-        return juce::jmax(visible, endMs);
+        return juce::jmax(drumkick::cursorViewEndMs(0.0, visible), endMs);
     }
 
     bool isViewFixed() const override {
@@ -360,8 +361,8 @@ private:
         const int loopSteps = drumkick::patternLoopSteps(maxStep, stepsPerBar);
         const double durationMs = static_cast<double>(loopSteps) * gridBeatMs * 0.25;
 
-        visibleMs = clampVisibleForComponent(durationMs);
-        viewEndMs = visibleMs;
+        visibleMs = clampVisibleForComponent(drumkick::visibleMsToFitFromCursor(durationMs));
+        viewEndMs = drumkick::cursorViewEndMs(0.0, visibleMs);
         repaint();
     }
 
@@ -459,6 +460,9 @@ private:
         if (onHitsChanged)
             onHitsChanged();
 
+        if (onPatternLoaded)
+            onPatternLoaded();
+
         return true;
     }
 
@@ -519,6 +523,9 @@ private:
 
         if (onHitsChanged)
             onHitsChanged();
+
+        if (onPatternLoaded)
+            onPatternLoaded();
 
         return true;
     }

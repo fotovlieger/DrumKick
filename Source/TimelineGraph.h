@@ -235,6 +235,16 @@ public:
         dragLastX = e.position.x;
     }
 
+    void mouseMagnify(const juce::MouseEvent& e, float scaleFactor) override {
+        if (scaleFactor > 0.0f)
+            zoomByFactor(e.position.x, 1.0 / static_cast<double>(scaleFactor));
+    }
+
+    void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override {
+        if ((e.mods.isCtrlDown() || e.mods.isCommandDown()) && wheel.deltaY != 0.0f)
+            zoomByFactor(e.position.x, std::exp(-static_cast<double>(wheel.deltaY) * 0.5));
+    }
+
     void mouseUp(const juce::MouseEvent& e) override {
         const int id = e.source.getIndex();
         const bool wasTap = id == tapPointer && ! tapMoved && ! didPan && touches.size() == 1;
@@ -308,6 +318,21 @@ protected:
     juce::Point<float> tapStartPos;
 
 private:
+    void zoomByFactor(float x, double visibleScale) {
+        const double newVisible = clampVisibleForComponent(visibleMs * visibleScale);
+        double newEnd = getLiveViewEndMs();
+
+        if (isViewFixed()) {
+            newEnd = drumkick::zoomViewEndMs(viewEndMs, visibleMs, newVisible,
+                                             xToTimeMs(x));
+            newEnd = constrainViewEnd(newEnd, newVisible);
+        }
+
+        visibleMs = newVisible;
+        viewEndMs = newEnd;
+        repaint();
+    }
+
     void beginPinch() {
         if (touches.size() < 2)
             return;

@@ -191,6 +191,122 @@ void HitGraph::paint(juce::Graphics& g) {
             g.setColour(noteColour(hit.note));
             g.fillEllipse(x - radius, y - radius, radius * 2.0f, radius * 2.0f);
         }
+
+        if (stopped.load(std::memory_order_relaxed) && ! patternOverlayHits.empty()
+            && beatMs > 0.0 && gridBeatsPerBar > 0) {
+            constexpr double maxErrorMs = 100.0;
+            const double stepMs = beatMs * 0.25;
+            const double loopMs = drumkick::patternLoopDurationMs(patternOverlayHits, beatMs,
+                                                                   gridBeatsPerBar);
+
+            if (loopMs > 0.0) {
+                struct PatternEvent {
+                    int row;
+                    double timeMs;
+                    bool matched;
+                };
+
+                const double leftTime = viewEndMs - visibleMs;
+                const double rightTime = viewEndMs;
+                const long long firstRep = juce::jmax(
+                    0LL, static_cast<long long>(std::floor(
+                             (leftTime - maxErrorMs - gridOriginMs) / loopMs)));
+                const long long lastRep = static_cast<long long>(
+                    std::floor((rightTime + maxErrorMs - gridOriginMs) / loopMs));
+
+                if (lastRep >= firstRep && lastRep - firstRep <= 4000) {
+                    std::vector<PatternEvent> events;
+
+                    for (long long rep = firstRep; rep <= lastRep; ++rep) {
+                        const double repOrigin = gridOriginMs + static_cast<double>(rep) * loopMs;
+
+                        for (const auto& hit : patternOverlayHits) {
+                            if (hit.note < 0 || hit.note >= 128 || hit.step < 0)
+                                continue;
+
+                            const int row = rowForNote[static_cast<size_t>(hit.note)];
+                            if (row < 0)
+                                continue;
+
+                            const double timeMs = repOrigin + static_cast<double>(hit.step) * stepMs;
+                            if (timeMs >= leftTime - maxErrorMs && timeMs <= rightTime + maxErrorMs)
+                                events.push_back({ row, timeMs, false });
+                        }
+                    }
+
+                    const auto colourFor = [](drumkick::TimingErrorClass cls) {
+                        switch (cls) {
+                            case drumkick::TimingErrorClass::Perfect:
+                                return juce::Colour(0xff35d07f);
+                            case drumkick::TimingErrorClass::Good:
+                                return juce::Colour(0xffc6e84a);
+                            case drumkick::TimingErrorClass::Ok:
+                                return juce::Colour(0xffffc857);
+                            case drumkick::TimingErrorClass::Bad:
+                                return juce::Colour(0xffff4d4f);
+                            case drumkick::TimingErrorClass::Missed:
+                                return juce::Colour(0xffff0000);
+                        }
+
+                        return juce::Colour(0xffff0000);
+                    };
+
+                    for (const auto& hit : visibleScratch) {
+                        const int row = rowForNote[static_cast<size_t>(hit.note)];
+                        if (row < 0)
+                            continue;
+
+                        const float x = xForTime(hit.timeMs);
+                        if (x < graphX || x > graphX + graphW)
+                            continue;
+
+                        const float y = laneCenterY(row);
+                        double bestDiff = 0.0;
+                        double bestAbsDiff = maxErrorMs + 1.0;
+                        PatternEvent* bestEvent = nullptr;
+
+                        for (auto& event : events) {
+                            if (event.row != row)
+                                continue;
+
+                            const double diff = hit.timeMs - event.timeMs;
+                            const double absDiff = std::abs(diff);
+
+                            if (absDiff < bestAbsDiff) {
+                                bestAbsDiff = absDiff;
+                                bestDiff = diff;
+                                bestEvent = &event;
+                            }
+                        }
+
+                        if (bestEvent != nullptr && bestAbsDiff <= maxErrorMs) {
+                            bestEvent->matched = true;
+                            const auto cls = drumkick::timingErrorClass(bestDiff);
+                            const auto colour = colourFor(cls);
+                            const float height = drumkick::timingErrorBarHeight(bestDiff, rowH);
+                            const float direction = bestDiff < 0.0 ? 1.0f : -1.0f;
+                            g.setColour(colour);
+                            g.drawLine(x, y, x, y + direction * height, 3.0f);
+                            g.fillEllipse(x - radius, y - radius, radius * 2.0f, radius * 2.0f);
+                        }
+                        else {
+                            g.setColour(juce::Colour(0xffff9f0a));
+                            g.drawEllipse(x - 7.0f, y - 7.0f, 14.0f, 14.0f, 2.0f);
+                        }
+                    }
+
+                    for (const auto& event : events) {
+                        if (event.matched || event.timeMs < leftTime || event.timeMs > rightTime)
+                            continue;
+
+                        const float x = xForTime(event.timeMs);
+                        const float y = laneCenterY(event.row);
+                        g.setColour(colourFor(drumkick::TimingErrorClass::Missed));
+                        g.drawEllipse(x - 8.0f, y - 8.0f, 16.0f, 16.0f, 2.0f);
+                    }
+                }
+            }
+        }
     }
 
     const double cursorTimeMs = stopped.load(std::memory_order_relaxed) ? gridOriginMs : liveEndMs;

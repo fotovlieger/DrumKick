@@ -104,6 +104,19 @@ int main() {
     assert(std::abs(nearestBeatOffsetMs(4990.0, 5000.0, 500.0) + 10.0) < 1e-9);
     assert(std::abs(nearestBeatOffsetMs(5490.0, 5000.0, 500.0) + 10.0) < 1e-9);
 
+    assert(timingErrorClass(0.0) == TimingErrorClass::Perfect);
+    assert(timingErrorClass(-11.9) == TimingErrorClass::Perfect);
+    assert(timingErrorClass(12.0) == TimingErrorClass::Good);
+    assert(timingErrorClass(24.9) == TimingErrorClass::Good);
+    assert(timingErrorClass(-25.0) == TimingErrorClass::Ok);
+    assert(timingErrorClass(39.9) == TimingErrorClass::Ok);
+    assert(timingErrorClass(40.0) == TimingErrorClass::Bad);
+    assert(timingErrorClass(-100.0) == TimingErrorClass::Bad);
+    assert(timingErrorClass(100.1) == TimingErrorClass::Missed);
+    assert(std::abs(timingErrorBarHeight(50.0, 100.0f) - 50.0f) < 1e-6f);
+    assert(std::abs(timingErrorBarHeight(-70.0, 100.0f) - 70.0f) < 1e-6f);
+    assert(std::abs(timingErrorBarHeight(90.0, 100.0f) - 70.0f) < 1e-6f);
+
     // Welford timing stats: offsets 10, -10, 10 -> mean 10/3, sample SD 11.547..
     {
         TimingStats stats;

@@ -254,6 +254,37 @@ namespace drumkick {
         return hitMs - (referenceBeatMs + beatIndex * periodMs);
     }
 
+    enum class TimingErrorClass {
+        Perfect,
+        Good,
+        Ok,
+        Bad,
+        Missed
+    };
+
+    inline TimingErrorClass timingErrorClass(double diffMs) {
+        const double absDiff = std::abs(diffMs);
+
+        if (absDiff < 12.0)
+            return TimingErrorClass::Perfect;
+
+        if (absDiff < 25.0)
+            return TimingErrorClass::Good;
+
+        if (absDiff < 40.0)
+            return TimingErrorClass::Ok;
+
+        if (absDiff <= 100.0)
+            return TimingErrorClass::Bad;
+
+        return TimingErrorClass::Missed;
+    }
+
+    inline float timingErrorBarHeight(double diffMs, float laneHeight) {
+        const float scaled = static_cast<float>(std::abs(diffMs) / 100.0) * laneHeight;
+        return std::min(scaled, laneHeight * 0.7f);
+    }
+
     inline std::string formatSecondsInterval(double deltaMs) {
         char buffer[32];
         std::snprintf(buffer, sizeof(buffer), "%.3f", deltaMs / 1000.0);

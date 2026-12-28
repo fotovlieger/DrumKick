@@ -48,6 +48,16 @@ public:
     void paint(juce::Graphics& g) override;
     void resized() override;
 
+    class UiRoot : public juce::Component {
+    public:
+        explicit UiRoot(MainComponent& ownerToUse) : owner(ownerToUse) {}
+        void paint(juce::Graphics& g) override;
+        void resized() override;
+
+    private:
+        MainComponent& owner;
+    };
+
     void prepareToPlay(int, double sampleRate) override;
     void releaseResources() override;
     void getNextAudioBlock(const juce::AudioSourceChannelInfo& info) override;
@@ -86,6 +96,8 @@ private:
     void setMainControlsVisible(bool visible);
     void showPatternEditor(bool shouldShow);
     void showKitEditor(bool shouldShow);
+    void paintUi(juce::Graphics& g);
+    void layoutUi();
 
     SettingsStore settings;
     HitGraph graph;
@@ -138,4 +150,5 @@ private:
     int clickSamplesTotal = 1;
 
     std::vector<OpenMidiInput> midiInputs;
+    UiRoot uiRoot { *this };
 };

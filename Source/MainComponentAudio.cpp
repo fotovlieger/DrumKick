@@ -166,7 +166,7 @@ void MainComponent::setMetronomeRunning(bool shouldRun) {
         const juce::SpinLock::ScopedLockType lock(timingLock);
         timing.reset();
     }
-    repaint();
+    uiRoot.repaint();
 }
 
 void MainComponent::setMetronomeMode(drumkick::MetronomeMode mode) {
@@ -180,7 +180,7 @@ void MainComponent::setMetronomeMode(drumkick::MetronomeMode mode) {
     else
         setMetronomeRunning(true);
 
-    repaint();
+    uiRoot.repaint();
 }
 
 void MainComponent::cycleMetronomeMode() {
@@ -233,7 +233,7 @@ void MainComponent::timerCallback() {
 
     updateGraphGrid();
 
-    repaint(beatArea);
+    uiRoot.repaint(beatArea);
     updateStartButton();
 
     // Persist zoom only after it has been stable for ~0.5s, so pinch/drag

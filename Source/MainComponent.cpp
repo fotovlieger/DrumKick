@@ -20,6 +20,7 @@ namespace {
 
 MainComponent::MainComponent() {
     gridOriginMs = juce::Time::getMillisecondCounterHiRes();
+    addAndMakeVisible(uiRoot);
 
     const double savedBpm = juce::jlimit(40.0, 240.0, settings.getDoubleValue("bpm", 120.0));
     const int savedMeter = settings.getIntValue("meter", drumkick::beatsPerBar) == 3 ? 3 : drumkick::beatsPerBar;
@@ -49,7 +50,7 @@ MainComponent::MainComponent() {
 
     bpmLabel.setText("BPM", juce::dontSendNotification);
     bpmLabel.setJustificationType(juce::Justification::centredRight);
-    addAndMakeVisible(bpmLabel);
+    uiRoot.addAndMakeVisible(bpmLabel);
 
     bpmSlider.setSliderStyle(juce::Slider::LinearHorizontal);
     bpmSlider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 64, 24);
@@ -69,17 +70,17 @@ MainComponent::MainComponent() {
     bpmSlider.setColour(juce::Slider::backgroundColourId, juce::Colour(0xff3c4454));
     bpmSlider.setColour(juce::Slider::trackColourId, juce::Colour(0xff4db8ff));
     bpmSlider.setColour(juce::Slider::thumbColourId, juce::Colour(0xff4db8ff));
-    addAndMakeVisible(bpmSlider);
+    uiRoot.addAndMakeVisible(bpmSlider);
 
     metroButton.setModeLabel(drumkick::metronomeModeLabel(drumkick::MetronomeMode::Off));
     metroButton.onClick = [this] { cycleMetronomeMode(); };
-    addAndMakeVisible(metroButton);
+    uiRoot.addAndMakeVisible(metroButton);
 
     startButton.setButtonText("Start");
     startButton.onClick = [this] {
         graph.setStopped(! graph.isStopped());
     };
-    addAndMakeVisible(startButton);
+    uiRoot.addAndMakeVisible(startButton);
 
     graph.onStoppedChanged = [this](bool stoppedNow) { handleStoppedChanged(stoppedNow); };
 
@@ -91,7 +92,7 @@ MainComponent::MainComponent() {
         meterButton.setButtonText(meterLabel(newMeter));
         settings.setValue("meter", newMeter);
         settings.saveIfNeeded();
-        repaint(beatArea);
+        uiRoot.repaint(beatArea);
         updateGraphGrid();
         if (graph.isStopped())
             graph.repaint();
@@ -114,10 +115,10 @@ MainComponent::MainComponent() {
         if (patternEditor.isVisible() || kitEditor.isVisible())
             return;
 
-        optionsDialog.open(*this);
+        optionsDialog.open(uiRoot);
     };
-    addAndMakeVisible(hamburgerButton);
-    addChildComponent(optionsDialog);
+    uiRoot.addAndMakeVisible(hamburgerButton);
+    uiRoot.addChildComponent(optionsDialog);
 
     saveButton.setButtonText("Save");
     saveButton.onClick = [this] {
@@ -138,29 +139,29 @@ MainComponent::MainComponent() {
         loadedSessionFileName.clear();
         updateWindowTitle();
         updateFilesLabel();
-        repaint(beatArea);
+        uiRoot.repaint(beatArea);
         updateStartButton();
     };
 
     sessionButton.setButtonText("Session");
-    sessionButton.onClick = [this] { sessionDialog.open(*this); };
-    addAndMakeVisible(sessionButton);
-    addChildComponent(sessionDialog);
+    sessionButton.onClick = [this] { sessionDialog.open(uiRoot); };
+    uiRoot.addAndMakeVisible(sessionButton);
+    uiRoot.addChildComponent(sessionDialog);
 
     exitButton.setButtonText("Exit");
     exitButton.onClick = [] {
         if (auto* app = juce::JUCEApplication::getInstance())
             app->systemRequestedQuit();
     };
-    addAndMakeVisible(exitButton);
+    uiRoot.addAndMakeVisible(exitButton);
 
     patternButton.setButtonText("Pattern");
     patternButton.onClick = [this] { showPatternEditor(true); };
-    addAndMakeVisible(patternButton);
+    uiRoot.addAndMakeVisible(patternButton);
 
     kitButton.setButtonText("Kit");
     kitButton.onClick = [this] { showKitEditor(true); };
-    addAndMakeVisible(kitButton);
+    uiRoot.addAndMakeVisible(kitButton);
 
     patternEditor.onDone = [this] { showPatternEditor(false); };
     patternEditor.onHitsChanged = [this] { updatePatternSteps(); };
@@ -168,31 +169,31 @@ MainComponent::MainComponent() {
         if (graph.isStopped())
             graph.fitStoppedViewToContent();
     };
-    addChildComponent(patternEditor);
+    uiRoot.addChildComponent(patternEditor);
 
     kitEditor.onDone = [this] { showKitEditor(false); };
     kitEditor.onKitChanged = [this](const std::vector<drumkick::KitDrum>& newKit) {
         applyKit(newKit);
     };
-    addChildComponent(kitEditor);
+    uiRoot.addChildComponent(kitEditor);
 
     statusLabel.setFont(juce::FontOptions(12.0f));
     statusLabel.setColour(juce::Label::textColourId, juce::Colour(0xff9aa3b2));
     statusLabel.setJustificationType(juce::Justification::centredLeft);
-    addAndMakeVisible(statusLabel);
+    uiRoot.addAndMakeVisible(statusLabel);
 
     filesLabel.setFont(juce::FontOptions(12.0f));
     filesLabel.setColour(juce::Label::textColourId, juce::Colour(0xff9aa3b2));
     filesLabel.setJustificationType(juce::Justification::centredRight);
-    addAndMakeVisible(filesLabel);
+    uiRoot.addAndMakeVisible(filesLabel);
 
     timingLabel.setFont(juce::FontOptions(12.0f));
     timingLabel.setColour(juce::Label::textColourId, juce::Colour(0xff9aa3b2));
     timingLabel.setJustificationType(juce::Justification::centredRight);
     timingLabel.setText("Metronome timing: stopped", juce::dontSendNotification);
-    addAndMakeVisible(timingLabel);
+    uiRoot.addAndMakeVisible(timingLabel);
 
-    addAndMakeVisible(graph);
+    uiRoot.addAndMakeVisible(graph);
     graph.setVisibleMs(savedZoom);
     graph.setKit(kit);
     patternEditor.setKit(drumkick::enabledKit(kit));
@@ -211,7 +212,7 @@ MainComponent::MainComponent() {
     versionLabel.setColour(juce::Label::textColourId, juce::Colour(0xff6b7382));
     versionLabel.setJustificationType(juce::Justification::centredRight);
     versionLabel.setInterceptsMouseClicks(false, false);
-    addAndMakeVisible(versionLabel);
+    uiRoot.addAndMakeVisible(versionLabel);
 
    #if JUCE_ANDROID
     statusLabel.setText(getAndroidMidiStatus(), juce::dontSendNotification);
@@ -240,6 +241,18 @@ MainComponent::~MainComponent() {
 }
 
 void MainComponent::paint(juce::Graphics& g) {
+    g.fillAll(juce::Colour(0xff1b1e24));
+}
+
+void MainComponent::UiRoot::paint(juce::Graphics& g) {
+    owner.paintUi(g);
+}
+
+void MainComponent::UiRoot::resized() {
+    owner.layoutUi();
+}
+
+void MainComponent::paintUi(juce::Graphics& g) {
     g.fillAll(juce::Colour(0xff1b1e24));
 
     const bool running = metro.running.load(std::memory_order_relaxed);
@@ -273,7 +286,25 @@ void MainComponent::paint(juce::Graphics& g) {
 }
 
 void MainComponent::resized() {
-    auto area = getLocalBounds().reduced(12);
+    const auto bounds = getLocalBounds();
+    const float targetScale = juce::jlimit(0.7f, 2.0f,
+        juce::jmin(static_cast<float>(bounds.getWidth()) / 1100.0f,
+                   static_cast<float>(bounds.getHeight()) / 620.0f));
+    const int logicalWidth = juce::jmax(1, juce::roundToInt(bounds.getWidth() / targetScale));
+    const int logicalHeight = juce::jmax(1, juce::roundToInt(bounds.getHeight() / targetScale));
+    const float scale = juce::jmin(static_cast<float>(bounds.getWidth()) / static_cast<float>(logicalWidth),
+                                   static_cast<float>(bounds.getHeight()) / static_cast<float>(logicalHeight));
+    const float offsetX = (static_cast<float>(bounds.getWidth()) - logicalWidth * scale) * 0.5f;
+    const float offsetY = (static_cast<float>(bounds.getHeight()) - logicalHeight * scale) * 0.5f;
+
+    uiRoot.setTransform(juce::AffineTransform());
+    uiRoot.setBounds(0, 0, logicalWidth, logicalHeight);
+    uiRoot.setTransform(juce::AffineTransform::scale(scale).translated(offsetX, offsetY));
+}
+
+void MainComponent::layoutUi() {
+    const auto bounds = uiRoot.getLocalBounds();
+    auto area = bounds.reduced(12);
 
     auto top = area.removeFromTop(48);
     // Reserve the hamburger first so it always stays at the far right.
@@ -315,10 +346,10 @@ void MainComponent::resized() {
 
     area.removeFromTop(4);
     graph.setBounds(area);
-    patternEditor.setBounds(getLocalBounds());
-    kitEditor.setBounds(getLocalBounds());
-    optionsDialog.setBounds(getLocalBounds());
-    sessionDialog.setBounds(getLocalBounds());
+    patternEditor.setBounds(bounds);
+    kitEditor.setBounds(bounds);
+    optionsDialog.setBounds(bounds);
+    sessionDialog.setBounds(bounds);
 }
 
 void MainComponent::resetSettings() {
@@ -342,7 +373,7 @@ void MainComponent::resetSettings() {
    #endif
 
     updateGraphGrid();
-    repaint(beatArea);
+    uiRoot.repaint(beatArea);
     graph.repaint();
 }
 
@@ -455,7 +486,7 @@ void MainComponent::loadSessionFile(const juce::File& file) {
     updateWindowTitle();
     updateFilesLabel();
     updateGraphGrid();
-    repaint(beatArea);
+    uiRoot.repaint(beatArea);
     graph.repaint();
     updateStartButton();
 }
@@ -540,7 +571,7 @@ void MainComponent::showPatternEditor(bool shouldShow) {
     kitEditor.cancelLearning();
     kitEditor.setVisible(false);
     patternEditor.setKit(drumkick::enabledKit(kit));
-    patternEditor.setBounds(getLocalBounds());
+    patternEditor.setBounds(uiRoot.getLocalBounds());
     patternEditor.setVisible(shouldShow);
     updatePatternSteps();
     setMainControlsVisible(! shouldShow);
@@ -558,7 +589,7 @@ void MainComponent::showKitEditor(bool shouldShow) {
 
     patternEditor.setVisible(false);
     kitEditor.setKit(kit);
-    kitEditor.setBounds(getLocalBounds());
+    kitEditor.setBounds(uiRoot.getLocalBounds());
     kitEditor.setVisible(shouldShow);
     setMainControlsVisible(! shouldShow);
 

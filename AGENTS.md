@@ -16,6 +16,4 @@
 
 ## Tablet (wireless ADB)
 
-- IP: `192.168.0.5`
-- Connect port: `33541`
-- Pairing: port `43831`, code `012184`
+Credentials live in `.tablet-credentials` (gitignored). Read them from there.

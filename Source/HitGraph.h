@@ -113,7 +113,6 @@ public:
         repaint();
     }
 
-    std::function<void()> onLanesReordered;
     std::function<void(double)> onTimeOriginChanged;
 
     void setPatternOverlay(const std::vector<drumkick::PatternHit>& newHits) {
@@ -165,72 +164,6 @@ public:
     bool loadSession(const juce::String& json, double& bpmOut, int& meterOut, bool& barsOut);
 
     void paint(juce::Graphics& g) override;
-
-    bool handleMouseDownCustom(const juce::MouseEvent& e) override {
-        const int id = e.source.getIndex();
-
-        // Touching the lane-label column starts a reorder drag instead of a
-        // pan/tap. Reordering happens live while dragging.
-        if (touches.size() == 1) {
-            const int row = laneIndexAtY(e.position.y);
-
-            if (e.position.x < getGeometry().getX() && row >= 0) {
-                laneDragPointer = id;
-                laneDragIndex = row;
-                repaint();
-                return true;
-            }
-        }
-        else if (touches.size() == 2) {
-            // A second finger cancels the drag; commit any lanes already moved.
-            if (laneDragPointer != -1) {
-                laneDragPointer = -1;
-                laneDragIndex = -1;
-
-                if (onLanesReordered)
-                    onLanesReordered();
-
-                repaint();
-            }
-        }
-
-        return false;
-    }
-
-    bool handleMouseDragCustom(const juce::MouseEvent& e) override {
-        const int id = e.source.getIndex();
-
-        if (id == laneDragPointer && touches.size() == 1) {
-            const int row = laneIndexAtY(e.position.y);
-
-            if (row >= 0 && row != laneDragIndex) {
-                moveLane(laneDragIndex, row);
-                laneDragIndex = row;
-            }
-
-            repaint();
-            return true;
-        }
-
-        return false;
-    }
-
-    bool handleMouseUpCustom(const juce::MouseEvent& e) override {
-        const int id = e.source.getIndex();
-
-        if (id != laneDragPointer)
-            return false;
-
-        touches.erase(id);
-        laneDragPointer = -1;
-        laneDragIndex = -1;
-
-        if (onLanesReordered)
-            onLanesReordered();
-
-        repaint();
-        return true;
-    }
 
     bool canPan() const override {
         return stopped.load(std::memory_order_relaxed);
@@ -328,44 +261,6 @@ private:
         return graphAxisYFor(graphTop, graphH, rowH, laneCount);
     }
 
-    int laneIndexAtY(float y) const {
-        int count = 0;
-        {
-            const juce::SpinLock::ScopedLockType lock(hitLock);
-            count = static_cast<int>(drumkick::enabledKit(kit).size());
-        }
-
-        if (count <= 0)
-            return -1;
-
-        const auto geometry = getGeometry();
-        const float rowH = getRowHeight(count);
-        const float localY = y - geometry.getY();
-
-        if (localY < 0.0f || localY >= rowH * static_cast<float>(count))
-            return -1;
-
-        return juce::jlimit(0, count - 1, static_cast<int>(localY / rowH));
-    }
-
-    void moveLane(int from, int to) {
-        const juce::SpinLock::ScopedLockType lock(hitLock);
-        // Drag indices address only the visible (enabled) lanes, while the kit
-        // also stores disabled drums in place; map enabled positions -> kit indices.
-        std::vector<int> enabledIndices;
-
-        for (int i = 0; i < static_cast<int>(kit.size()); ++i)
-            if (kit[static_cast<size_t>(i)].enabled)
-                enabledIndices.push_back(i);
-
-        if (from < 0 || to < 0 || from >= static_cast<int>(enabledIndices.size())
-            || to >= static_cast<int>(enabledIndices.size()) || from == to)
-            return;
-
-        drumkick::moveKitDrum(kit, enabledIndices[static_cast<size_t>(from)],
-                              enabledIndices[static_cast<size_t>(to)]);
-    }
-
     void deleteBefore(int index);
 
     void deleteAfter(int index);
@@ -393,9 +288,6 @@ private:
     bool barsMode = true;
 
     std::atomic<bool> stopped { true };
-
-    int laneDragPointer = -1;
-    int laneDragIndex = -1;
 
    #if JUCE_ANDROID
     std::unique_ptr<juce::VBlankAttachment> vblank;

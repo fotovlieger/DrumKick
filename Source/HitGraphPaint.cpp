@@ -73,14 +73,6 @@ void HitGraph::paint(juce::Graphics& g) {
 
     const float labelFontSize = rowH >= 18.0f ? 12.0f : (rowH >= 12.0f ? 10.0f : 8.0f);
 
-    if (laneDragIndex >= 0 && static_cast<size_t>(laneDragIndex) < lanesScratch.size()) {
-        g.setColour(juce::Colour(0x224a90ff));
-        g.fillRect(0.0f,
-                   graphTop + static_cast<float>(laneDragIndex) * rowH,
-                   static_cast<float>(getWidth()),
-                   rowH);
-    }
-
     for (size_t row = 0; row < lanesScratch.size(); ++row) {
         const float y = graphTop + static_cast<float>(row) * rowH;
         g.setColour(juce::Colour(0xff20242c));

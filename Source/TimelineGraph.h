@@ -179,9 +179,6 @@ public:
         const int id = e.source.getIndex();
         touches[id] = e.position;
 
-        if (handleMouseDownCustom(e))
-            return;
-
         if (touches.size() == 1) {
             dragStartX = dragLastX = e.position.x;
             didPan = false;
@@ -202,9 +199,6 @@ public:
 
         if (id == tapPointer && e.position.getDistanceFrom(tapStartPos) > 8.0f)
             tapMoved = true;
-
-        if (handleMouseDragCustom(e))
-            return;
 
         if (touches.size() >= 2) {
             if (! pinching)
@@ -242,9 +236,6 @@ public:
     }
 
     void mouseUp(const juce::MouseEvent& e) override {
-        if (handleMouseUpCustom(e))
-            return;
-
         const int id = e.source.getIndex();
         const bool wasTap = id == tapPointer && ! tapMoved && ! didPan && touches.size() == 1;
 
@@ -280,9 +271,6 @@ protected:
     virtual bool isViewFixed() const = 0;
     virtual double getLiveViewEndMs() const = 0;
     virtual void handleGraphTap(const juce::Point<float>& pos) = 0;
-    virtual bool handleMouseDownCustom(const juce::MouseEvent&) { return false; }
-    virtual bool handleMouseDragCustom(const juce::MouseEvent&) { return false; }
-    virtual bool handleMouseUpCustom(const juce::MouseEvent&) { return false; }
     virtual bool canPan() const { return true; }
 
     double xToTimeMs(float x) const {

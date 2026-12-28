@@ -185,10 +185,6 @@ MainComponent::MainComponent() {
     patternEditor.setKit(drumkick::enabledKit(kit));
     updatePatternSteps();
     kitEditor.setKit(kit);
-    graph.onLanesReordered = [this] {
-        applyKit(graph.getKit());
-    };
-
     graph.onTimeOriginChanged = [this](double newOrigin) {
         gridOriginMs = newOrigin;
         updateGraphGrid();

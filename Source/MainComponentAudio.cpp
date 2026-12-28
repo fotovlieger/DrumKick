@@ -3,6 +3,19 @@
 
 #include <cmath>
 
+void MainComponent::startAudioAndMidi() {
+    if (startupStarted)
+        return;
+
+    startupStarted = true;
+    setAudioChannels(0, 2);
+
+   #if ! JUCE_ANDROID
+    midiRefreshCountdown = 30;
+    refreshMidiInputs();
+   #endif
+}
+
 void MainComponent::prepareToPlay(int, double sampleRate) {
     scheduler.sampleRate = sampleRate > 0.0 ? sampleRate : 44100.0;
     scheduler.reset();

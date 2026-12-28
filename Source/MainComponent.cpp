@@ -228,7 +228,7 @@ MainComponent::MainComponent() {
    #if JUCE_ANDROID
     statusLabel.setText(getAndroidMidiStatus(), juce::dontSendNotification);
    #else
-    refreshMidiInputs();
+    statusLabel.setText("No MIDI input - connect drumkit", juce::dontSendNotification);
    #endif
 
     updateFilesLabel();
@@ -238,8 +238,13 @@ MainComponent::MainComponent() {
     updateGraphGrid();
     graph.fitStoppedViewToContent();
     setSize(1100, 620);
-    setAudioChannels(0, 2);
     startTimerHz(60);
+
+    juce::Component::SafePointer<MainComponent> safeThis(this);
+    juce::Timer::callAfterDelay(50, [safeThis] {
+        if (safeThis != nullptr)
+            safeThis->startAudioAndMidi();
+    });
 }
 
 MainComponent::~MainComponent() {

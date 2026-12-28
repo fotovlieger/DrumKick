@@ -98,6 +98,7 @@ private:
     void showKitEditor(bool shouldShow);
     void paintUi(juce::Graphics& g);
     void layoutUi();
+    void startAudioAndMidi();
 
     SettingsStore settings;
     HitGraph graph;
@@ -129,6 +130,7 @@ private:
     juce::Label timingLabel;
     juce::Rectangle<int> beatArea;
     int midiRefreshCountdown = 30;
+    bool startupStarted = false;
     int zoomSaveCountdown = 0;
 
     double gridOriginMs = 0.0;

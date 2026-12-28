@@ -71,7 +71,7 @@ void HitGraph::paint(juce::Graphics& g) {
     for (size_t row = 0; row < lanesScratch.size(); ++row)
         rowForNote[static_cast<size_t>(lanesScratch[row].note)] = static_cast<int>(row);
 
-    const float labelFontSize = rowH >= 18.0f ? 12.0f : (rowH >= 12.0f ? 10.0f : 8.0f);
+    const float labelFontSize = rowH >= 18.0f ? 14.0f : (rowH >= 12.0f ? 12.0f : 10.0f);
 
     for (size_t row = 0; row < lanesScratch.size(); ++row) {
         const float y = graphTop + static_cast<float>(row) * rowH;

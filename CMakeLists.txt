@@ -22,6 +22,7 @@ FetchContent_MakeAvailable(JUCE)
 juce_add_gui_app(DrumKick
     PRODUCT_NAME "DrumKick"
     COMPANY_NAME "DrumKick"
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/icon.png"
 )
 
 target_sources(DrumKick PRIVATE
@@ -40,7 +41,7 @@ target_compile_definitions(DrumKick PRIVATE
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:DrumKick,JUCE_PRODUCT_NAME>"
-    JUCE_APPLICATION_VERSION_STRING="0.1.52"
+    JUCE_APPLICATION_VERSION_STRING="0.1.55"
 )
 
 target_link_libraries(DrumKick PRIVATE

@@ -281,7 +281,7 @@ void MainComponent::resized() {
     top.removeFromRight(6);
     // 632px covers versionLabel/bpmLabel (82) plus all fixed-width controls
     // after the slider (550). Keeping it exact prevents overflow at min width.
-    const int sliderWidth = juce::jlimit(90, 340, top.getWidth() - 632);
+    const int sliderWidth = juce::jlimit(90, 272, top.getWidth() - 632);
     versionLabel.setBounds(top.removeFromLeft(42));
     top.removeFromLeft(6);
     bpmLabel.setBounds(top.removeFromLeft(34));
@@ -304,7 +304,7 @@ void MainComponent::resized() {
     top.removeFromLeft(6);
     kitButton.setBounds(top.removeFromLeft(54).reduced(0, 8));
     top.removeFromLeft(6);
-    exitButton.setBounds(top.removeFromLeft(54).reduced(0, 8));
+    exitButton.setBounds(top.removeFromRight(54).reduced(0, 8));
 
     auto info = area.removeFromTop(20);
     const int timingWidth = juce::jmin(360, info.getWidth());

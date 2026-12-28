@@ -138,7 +138,7 @@ public:
         drawTimelineGrid(g, geometry, axisY, viewEndMs, visibleMs,
                          { 0.0, gridBeatMs, gridBeatsPerBar, true });
 
-        const float labelFontSize = rowH >= 18.0f ? 12.0f : (rowH >= 12.0f ? 10.0f : 8.0f);
+        const float labelFontSize = rowH >= 18.0f ? 14.0f : (rowH >= 12.0f ? 12.0f : 10.0f);
         const int labelX = graphArea.getX() + 4;
         const int labelW = static_cast<int>(graphX) - graphArea.getX() - 12;
 

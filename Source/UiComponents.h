@@ -18,17 +18,6 @@ inline juce::Colour noteColour(int note) {
     return juce::Colour(0xffa0a6b0);
 }
 
-inline void drawButtonFace(juce::Graphics& g, juce::Rectangle<float> bounds, juce::Colour background,
-                           bool highlighted, bool down) {
-    if (down)
-        background = background.brighter(0.15f);
-    else if (highlighted)
-        background = background.brighter(0.08f);
-
-    g.setColour(background);
-    g.fillRoundedRectangle(bounds, 4.0f);
-}
-
 class MetronomeButton : public juce::Button {
 public:
     MetronomeButton() : juce::Button("Metronome") {}
@@ -43,20 +32,19 @@ public:
 
     void paintButton(juce::Graphics& g, bool shouldDrawButtonAsHighlighted,
                      bool shouldDrawButtonAsDown) override {
-        const auto bounds = getLocalBounds().toFloat().reduced(0.0f, 2.0f);
+        const auto bounds = getLocalBounds().toFloat();
         const bool active = getToggleState();
-        drawButtonFace(g, bounds, active ? juce::Colour(0xff2e4a6b) : juce::Colour(0xff242832),
-                       shouldDrawButtonAsHighlighted, shouldDrawButtonAsDown);
-        g.setColour(active ? juce::Colour(0xff6fb6ff) : juce::Colour(0xff8b93a3));
-        g.drawRoundedRectangle(bounds, 4.0f, 1.2f);
+        const auto background = active ? juce::Colour(0xff2e4a6b)
+                                       : findColour(juce::TextButton::buttonColourId);
+        getLookAndFeel().drawButtonBackground(g, *this, background,
+                                              shouldDrawButtonAsHighlighted, shouldDrawButtonAsDown);
 
-        const float iconWidth = bounds.getWidth() * 0.45f;
-        const float cx = bounds.getX() + iconWidth * 0.5f;
+        const float iconWidth = bounds.getWidth() * 0.30f;
+        const float cx = bounds.getX() + iconWidth * 0.62f;
         const float cy = bounds.getCentreY();
-        const float bodyW = juce::jmin(iconWidth * 0.9f, bounds.getHeight() * 0.5f);
-        const float bodyH = bounds.getHeight() * 0.62f;
-        const auto iconColour = active ? juce::Colour(0xffffffff) : juce::Colour(0xffc3c9d4);
-        g.setColour(iconColour);
+        const float bodyW = juce::jmin(iconWidth * 0.85f, bounds.getHeight() * 0.45f);
+        const float bodyH = bounds.getHeight() * 0.58f;
+        g.setColour(juce::Colours::white);
 
         juce::Path body;
         body.startNewSubPath(cx - bodyW * 0.62f, cy + bodyH * 0.5f);
@@ -82,8 +70,8 @@ public:
                    cx + bodyW * 0.75f, cy + bodyH * 0.5f, 1.6f);
 
         if (modeLabel.isNotEmpty()) {
-            g.setColour(active ? juce::Colour(0xffffffff) : juce::Colour(0xffc3c9d4));
-            g.setFont(juce::FontOptions(11.0f));
+            g.setColour(juce::Colours::white);
+            g.setFont(juce::FontOptions(juce::jmin(16.0f, bounds.getHeight() * 0.6f)));
             g.drawText(modeLabel, bounds.getX() + iconWidth, bounds.getY(),
                        bounds.getWidth() - iconWidth, bounds.getHeight(),
                        juce::Justification::centred);
@@ -100,17 +88,16 @@ public:
 
     void paintButton(juce::Graphics& g, bool shouldDrawButtonAsHighlighted,
                      bool shouldDrawButtonAsDown) override {
-        const auto bounds = getLocalBounds().toFloat().reduced(0.0f, 2.0f);
-        drawButtonFace(g, bounds, juce::Colour(0xff242832),
-                       shouldDrawButtonAsHighlighted, shouldDrawButtonAsDown);
-        g.setColour(juce::Colour(0xff8b93a3));
-        g.drawRoundedRectangle(bounds, 4.0f, 1.2f);
+        getLookAndFeel().drawButtonBackground(g, *this,
+                                              findColour(juce::TextButton::buttonColourId),
+                                              shouldDrawButtonAsHighlighted, shouldDrawButtonAsDown);
 
+        const auto bounds = getLocalBounds().toFloat();
         const float cx = bounds.getCentreX();
         const float cy = bounds.getCentreY();
         const float halfW = juce::jmin(bounds.getWidth() * 0.30f, 9.0f);
         const float gap = juce::jmax(3.0f, bounds.getHeight() * 0.14f);
-        g.setColour(juce::Colour(0xffc3c9d4));
+        g.setColour(juce::Colours::white);
 
         for (int i = -1; i <= 1; ++i) {
             const float y = cy + static_cast<float>(i) * gap;

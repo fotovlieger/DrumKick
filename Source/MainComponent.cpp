@@ -137,6 +137,7 @@ MainComponent::MainComponent() {
         graph.clearSession();
         loadedSessionFileName.clear();
         updateWindowTitle();
+        updateFilesLabel();
         repaint(beatArea);
         updateStartButton();
     };
@@ -145,6 +146,13 @@ MainComponent::MainComponent() {
     sessionButton.onClick = [this] { sessionDialog.open(*this); };
     addAndMakeVisible(sessionButton);
     addChildComponent(sessionDialog);
+
+    exitButton.setButtonText("Exit");
+    exitButton.onClick = [] {
+        if (auto* app = juce::JUCEApplication::getInstance())
+            app->systemRequestedQuit();
+    };
+    addAndMakeVisible(exitButton);
 
     patternButton.setButtonText("Pattern");
     patternButton.onClick = [this] { showPatternEditor(true); };
@@ -172,6 +180,11 @@ MainComponent::MainComponent() {
     statusLabel.setColour(juce::Label::textColourId, juce::Colour(0xff9aa3b2));
     statusLabel.setJustificationType(juce::Justification::centredLeft);
     addAndMakeVisible(statusLabel);
+
+    filesLabel.setFont(juce::FontOptions(12.0f));
+    filesLabel.setColour(juce::Label::textColourId, juce::Colour(0xff9aa3b2));
+    filesLabel.setJustificationType(juce::Justification::centredRight);
+    addAndMakeVisible(filesLabel);
 
     timingLabel.setFont(juce::FontOptions(12.0f));
     timingLabel.setColour(juce::Label::textColourId, juce::Colour(0xff9aa3b2));
@@ -205,6 +218,8 @@ MainComponent::MainComponent() {
    #else
     refreshMidiInputs();
    #endif
+
+    updateFilesLabel();
 
     // Push the initial grid before the first timer tick so the first paint
     // doesn't show bar numbers relative to a zero origin.
@@ -264,9 +279,11 @@ void MainComponent::resized() {
     // Reserve the hamburger first so it always stays at the far right.
     hamburgerButton.setBounds(top.removeFromRight(44).reduced(0, 8));
     top.removeFromRight(6);
-    // 572px covers bpmLabel (34) plus all fixed-width controls after the slider
-    // (538). Keeping it exact prevents the row from overflowing near min width.
-    const int sliderWidth = juce::jlimit(90, 340, top.getWidth() - 572);
+    // 632px covers versionLabel/bpmLabel (82) plus all fixed-width controls
+    // after the slider (550). Keeping it exact prevents overflow at min width.
+    const int sliderWidth = juce::jlimit(90, 340, top.getWidth() - 632);
+    versionLabel.setBounds(top.removeFromLeft(42));
+    top.removeFromLeft(6);
     bpmLabel.setBounds(top.removeFromLeft(34));
 
     auto sliderArea = top.removeFromLeft(sliderWidth);
@@ -281,17 +298,19 @@ void MainComponent::resized() {
     top.removeFromLeft(6);
     startButton.setBounds(top.removeFromLeft(76).reduced(0, 8));
     top.removeFromLeft(6);
+    sessionButton.setBounds(top.removeFromLeft(70).reduced(0, 8));
+    top.removeFromLeft(6);
     patternButton.setBounds(top.removeFromLeft(70).reduced(0, 8));
     top.removeFromLeft(6);
     kitButton.setBounds(top.removeFromLeft(54).reduced(0, 8));
     top.removeFromLeft(6);
-    versionLabel.setBounds(top.removeFromLeft(42));
-    top.removeFromLeft(6);
-    sessionButton.setBounds(top.removeFromLeft(70).reduced(0, 8));
+    exitButton.setBounds(top.removeFromLeft(54).reduced(0, 8));
 
     auto info = area.removeFromTop(20);
     const int timingWidth = juce::jmin(360, info.getWidth());
     timingLabel.setBounds(info.removeFromRight(timingWidth));
+    const int filesWidth = juce::jmin(420, juce::jmax(180, info.getWidth() / 2));
+    filesLabel.setBounds(info.removeFromRight(filesWidth));
     statusLabel.setBounds(info);
 
     area.removeFromTop(4);
@@ -357,6 +376,9 @@ void MainComponent::saveSession() {
         return;
     }
 
+    loadedSessionFileName = name;
+    updateWindowTitle();
+    updateFilesLabel();
     juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon,
                                            "Session saved", name, "OK", this);
 }
@@ -431,6 +453,7 @@ void MainComponent::loadSessionFile(const juce::File& file) {
 
     loadedSessionFileName = file.getFileName();
     updateWindowTitle();
+    updateFilesLabel();
     updateGraphGrid();
     repaint(beatArea);
     graph.repaint();
@@ -445,6 +468,16 @@ void MainComponent::updateWindowTitle() {
 
     if (auto* window = findParentComponentOfClass<juce::DocumentWindow>())
         window->setName(title);
+}
+
+void MainComponent::updateFilesLabel() {
+    const auto sessionName = loadedSessionFileName.isNotEmpty()
+                                 ? loadedSessionFileName
+                                 : juce::String("none");
+    const auto text = "Session: " + sessionName + "   Pattern: " + patternEditor.getStatusName();
+
+    if (filesLabel.getText() != text)
+        filesLabel.setText(text, juce::dontSendNotification);
 }
 
 void MainComponent::updateGraphGrid() {
@@ -465,7 +498,9 @@ void MainComponent::setMainControlsVisible(bool visible) {
     sessionButton.setVisible(visible);
     patternButton.setVisible(visible);
     kitButton.setVisible(visible);
+    exitButton.setVisible(visible);
     statusLabel.setVisible(visible);
+    filesLabel.setVisible(visible);
     timingLabel.setVisible(visible);
     graph.setVisible(visible);
 }

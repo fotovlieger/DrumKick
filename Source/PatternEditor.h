@@ -85,6 +85,18 @@ public:
         return hits;
     }
 
+    juce::String getStatusName() const {
+        const bool starred = dirty && (! hits.empty() || markers.count() > 0);
+
+        if (currentFile != juce::File())
+            return currentFile.getFileName() + (starred ? " *" : "");
+
+        if (starred)
+            return "unsaved *";
+
+        return "none";
+    }
+
     void paint(juce::Graphics& g) override {
         g.fillAll(juce::Colour(0xff15171c));
 

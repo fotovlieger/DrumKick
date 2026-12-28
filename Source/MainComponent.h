@@ -82,6 +82,7 @@ private:
     void loadSessionFile(const juce::File& file);
     void updateGraphGrid();
     void updateWindowTitle();
+    void updateFilesLabel();
     void setMainControlsVisible(bool visible);
     void showPatternEditor(bool shouldShow);
     void showKitEditor(bool shouldShow);
@@ -105,9 +106,11 @@ private:
     juce::TextButton sessionButton;
     juce::TextButton patternButton;
     juce::TextButton kitButton;
+    juce::TextButton exitButton;
     PatternEditor patternEditor { settings };
     KitEditor kitEditor { settings };
     juce::Label statusLabel;
+    juce::Label filesLabel;
     juce::Label timingLabel;
     juce::Rectangle<int> beatArea;
     int midiRefreshCountdown = 30;

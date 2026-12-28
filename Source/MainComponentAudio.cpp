@@ -197,6 +197,7 @@ void MainComponent::handleStoppedChanged(bool stoppedNow) {
     else {
         loadedSessionFileName.clear();
         updateWindowTitle();
+        updateFilesLabel();
 
         if (static_cast<drumkick::MetronomeMode>(
                 metro.mode.load(std::memory_order_relaxed))
@@ -281,6 +282,8 @@ void MainComponent::timerCallback() {
                                                  snapshot.count,
                                                  juce::roundToInt(latencyMs));
     }
+
+    updateFilesLabel();
 
     if (timingLabel.getText() != timingText)
         timingLabel.setText(timingText, juce::dontSendNotification);

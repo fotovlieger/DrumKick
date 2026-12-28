@@ -81,6 +81,7 @@ private:
     void showLoadMenu();
     void loadSessionFile(const juce::File& file);
     void updateGraphGrid();
+    void updateWindowTitle();
     void setMainControlsVisible(bool visible);
     void showPatternEditor(bool shouldShow);
     void showKitEditor(bool shouldShow);
@@ -99,6 +100,9 @@ private:
     OptionsDialog optionsDialog { meterButton, axisButton, resetButton };
     juce::TextButton saveButton;
     juce::TextButton loadButton;
+    juce::TextButton clearButton;
+    SessionDialog sessionDialog { saveButton, loadButton, clearButton };
+    juce::TextButton sessionButton;
     juce::TextButton patternButton;
     juce::TextButton kitButton;
     PatternEditor patternEditor { settings };
@@ -114,6 +118,7 @@ private:
     double lastSavedZoom = drumkick::defaultVisibleMs;
     std::vector<drumkick::KitDrum> kit;
     bool barsMode = true;
+    juce::String loadedSessionFileName;
 
     MetroState metro;
     std::atomic<bool> restartFlag { true };

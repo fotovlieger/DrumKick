@@ -4,7 +4,7 @@
 #include "MainComponent.h"
 
 #ifndef JUCE_APPLICATION_VERSION_STRING
-#define JUCE_APPLICATION_VERSION_STRING "0.1.37"
+#define JUCE_APPLICATION_VERSION_STRING "0.1.46"
 #endif
 
 class DrumKickApplication : public juce::JUCEApplication {
@@ -47,9 +47,7 @@ public:
     public:
         explicit MainWindow(const juce::String& name)
             : DocumentWindow(name, juce::Colour(0xff1b1e24), DocumentWindow::allButtons) {
-            #if JUCE_ANDROID
-            setFullScreen(true);
-            #else
+            #if ! JUCE_ANDROID
             setUsingNativeTitleBar(true);
             #endif
             // The window owns mainContent via setContentOwned(); the raw pointer
@@ -61,6 +59,16 @@ public:
             setResizeLimits(800, 420, 2600, 1600);
             centreWithSize(getWidth(), getHeight());
             setVisible(true);
+            #if JUCE_ANDROID
+            juce::Component::SafePointer<MainWindow> safeThis(this);
+            juce::MessageManager::callAsync([safeThis] {
+                if (safeThis == nullptr)
+                    return;
+
+                safeThis->setFullScreen(true);
+                juce::Desktop::getInstance().setKioskModeComponent(safeThis.getComponent(), true);
+            });
+            #endif
         }
 
         void closeButtonPressed() override {

@@ -120,12 +120,31 @@ MainComponent::MainComponent() {
     addChildComponent(optionsDialog);
 
     saveButton.setButtonText("Save");
-    saveButton.onClick = [this] { saveSession(); };
-    addAndMakeVisible(saveButton);
+    saveButton.onClick = [this] {
+        sessionDialog.close();
+        saveSession();
+    };
 
     loadButton.setButtonText("Load");
-    loadButton.onClick = [this] { showLoadMenu(); };
-    addAndMakeVisible(loadButton);
+    loadButton.onClick = [this] {
+        sessionDialog.close();
+        showLoadMenu();
+    };
+
+    clearButton.setButtonText("Clear");
+    clearButton.onClick = [this] {
+        sessionDialog.close();
+        graph.clearSession();
+        loadedSessionFileName.clear();
+        updateWindowTitle();
+        repaint(beatArea);
+        updateStartButton();
+    };
+
+    sessionButton.setButtonText("Session");
+    sessionButton.onClick = [this] { sessionDialog.open(*this); };
+    addAndMakeVisible(sessionButton);
+    addChildComponent(sessionDialog);
 
     patternButton.setButtonText("Pattern");
     patternButton.onClick = [this] { showPatternEditor(true); };
@@ -194,6 +213,7 @@ MainComponent::MainComponent() {
     // Push the initial grid before the first timer tick so the first paint
     // doesn't show bar numbers relative to a zero origin.
     updateGraphGrid();
+    graph.fitStoppedViewToContent();
     setSize(1100, 620);
     setAudioChannels(0, 2);
     startTimerHz(60);
@@ -248,9 +268,9 @@ void MainComponent::resized() {
     // Reserve the hamburger first so it always stays at the far right.
     hamburgerButton.setBounds(top.removeFromRight(44).reduced(0, 8));
     top.removeFromRight(6);
-    // 616px covers bpmLabel (34) plus all fixed-width controls after the slider
-    // (582). Keeping it exact prevents the row from overflowing near min width.
-    const int sliderWidth = juce::jlimit(90, 340, top.getWidth() - 616);
+    // 572px covers bpmLabel (34) plus all fixed-width controls after the slider
+    // (538). Keeping it exact prevents the row from overflowing near min width.
+    const int sliderWidth = juce::jlimit(90, 340, top.getWidth() - 572);
     bpmLabel.setBounds(top.removeFromLeft(34));
 
     auto sliderArea = top.removeFromLeft(sliderWidth);
@@ -271,9 +291,7 @@ void MainComponent::resized() {
     top.removeFromLeft(6);
     versionLabel.setBounds(top.removeFromLeft(42));
     top.removeFromLeft(6);
-    saveButton.setBounds(top.removeFromLeft(54).reduced(0, 8));
-    top.removeFromLeft(6);
-    loadButton.setBounds(top.removeFromLeft(54).reduced(0, 8));
+    sessionButton.setBounds(top.removeFromLeft(70).reduced(0, 8));
 
     auto info = area.removeFromTop(20);
     const int timingWidth = juce::jmin(360, info.getWidth());
@@ -285,6 +303,7 @@ void MainComponent::resized() {
     patternEditor.setBounds(getLocalBounds());
     kitEditor.setBounds(getLocalBounds());
     optionsDialog.setBounds(getLocalBounds());
+    sessionDialog.setBounds(getLocalBounds());
 }
 
 void MainComponent::resetSettings() {
@@ -374,7 +393,7 @@ void MainComponent::showLoadMenu() {
         menu.addItem(static_cast<int>(i) + 1, sorted[i].getFileName());
 
     juce::Component::SafePointer<MainComponent> safeThis(this);
-    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&loadButton),
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&sessionButton),
                        [safeThis, sorted](int result) {
                            if (safeThis == nullptr || result <= 0
                                || result > static_cast<int>(sorted.size()))
@@ -414,10 +433,22 @@ void MainComponent::loadSessionFile(const juce::File& file) {
     settings.setValue("bars", barsMode);
     settings.saveIfNeeded();
 
+    loadedSessionFileName = file.getFileName();
+    updateWindowTitle();
     updateGraphGrid();
     repaint(beatArea);
     graph.repaint();
     updateStartButton();
+}
+
+void MainComponent::updateWindowTitle() {
+    juce::String title = "DrumKick";
+
+    if (loadedSessionFileName.isNotEmpty())
+        title += " - " + loadedSessionFileName;
+
+    if (auto* window = findParentComponentOfClass<juce::DocumentWindow>())
+        window->setName(title);
 }
 
 void MainComponent::updateGraphGrid() {
@@ -435,8 +466,7 @@ void MainComponent::setMainControlsVisible(bool visible) {
     metroButton.setVisible(visible);
     startButton.setVisible(visible);
     hamburgerButton.setVisible(visible);
-    saveButton.setVisible(visible);
-    loadButton.setVisible(visible);
+    sessionButton.setVisible(visible);
     patternButton.setVisible(visible);
     kitButton.setVisible(visible);
     statusLabel.setVisible(visible);
@@ -473,6 +503,9 @@ void MainComponent::showPatternEditor(bool shouldShow) {
     if (shouldShow && optionsDialog.isVisible())
         optionsDialog.close();
 
+    if (shouldShow && sessionDialog.isVisible())
+        sessionDialog.close();
+
     kitEditor.cancelLearning();
     kitEditor.setVisible(false);
     patternEditor.setKit(drumkick::enabledKit(kit));
@@ -488,6 +521,9 @@ void MainComponent::showPatternEditor(bool shouldShow) {
 void MainComponent::showKitEditor(bool shouldShow) {
     if (shouldShow && optionsDialog.isVisible())
         optionsDialog.close();
+
+    if (shouldShow && sessionDialog.isVisible())
+        sessionDialog.close();
 
     patternEditor.setVisible(false);
     kitEditor.setKit(kit);

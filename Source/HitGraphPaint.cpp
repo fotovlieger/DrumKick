@@ -23,9 +23,11 @@ void HitGraph::paint(juce::Graphics& g) {
     // Scratch vectors are members to avoid per-frame allocations while running.
     visibleScratch.clear();
     lanesScratch.clear();
+    bool sessionHasHits = false;
     {
         const juce::SpinLock::ScopedLockType lock(hitLock);
         lanesScratch = drumkick::enabledKit(kit);
+        sessionHasHits = ! hits.empty();
 
         const double minTime = viewEndMs - visibleMs - 50.0;
         const double maxTime = viewEndMs;
@@ -192,8 +194,8 @@ void HitGraph::paint(juce::Graphics& g) {
             g.fillEllipse(x - radius, y - radius, radius * 2.0f, radius * 2.0f);
         }
 
-        if (stopped.load(std::memory_order_relaxed) && ! patternOverlayHits.empty()
-            && beatMs > 0.0 && gridBeatsPerBar > 0) {
+        if (stopped.load(std::memory_order_relaxed) && sessionHasHits
+            && ! patternOverlayHits.empty() && beatMs > 0.0 && gridBeatsPerBar > 0) {
             constexpr double maxErrorMs = 100.0;
             const double stepMs = beatMs * 0.25;
             const double loopMs = drumkick::patternLoopDurationMs(patternOverlayHits, beatMs,
@@ -291,7 +293,7 @@ void HitGraph::paint(juce::Graphics& g) {
                         }
                         else {
                             g.setColour(juce::Colour(0xffff9f0a));
-                            g.drawEllipse(x - 7.0f, y - 7.0f, 14.0f, 14.0f, 2.0f);
+                            g.drawEllipse(x - 5.5f, y - 5.5f, 11.0f, 11.0f, 2.0f);
                         }
                     }
 
@@ -302,7 +304,7 @@ void HitGraph::paint(juce::Graphics& g) {
                         const float x = xForTime(event.timeMs);
                         const float y = laneCenterY(event.row);
                         g.setColour(colourFor(drumkick::TimingErrorClass::Missed));
-                        g.drawEllipse(x - 8.0f, y - 8.0f, 16.0f, 16.0f, 2.0f);
+                        g.drawEllipse(x - 6.5f, y - 6.5f, 13.0f, 13.0f, 2.0f);
                     }
                 }
             }

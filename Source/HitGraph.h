@@ -143,6 +143,23 @@ public:
         repaint();
     }
 
+    void clearSession() {
+        {
+            const juce::SpinLock::ScopedLockType lock(hitLock);
+            hits.clear();
+        }
+
+        markers.clear();
+        gridOriginMs = juce::Time::getMillisecondCounterHiRes();
+        liveEndMs = gridOriginMs;
+        fitStoppedView(-1.0);
+
+        if (onTimeOriginChanged)
+            onTimeOriginChanged(gridOriginMs);
+
+        repaint();
+    }
+
     juce::String serializeSession(double bpm, int meter, bool bars) const;
 
     bool loadSession(const juce::String& json, double& bpmOut, int& meterOut, bool& barsOut);

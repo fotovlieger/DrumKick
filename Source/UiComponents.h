@@ -195,6 +195,79 @@ private:
     juce::Rectangle<int> titleArea;
 };
 
+class SessionDialog : public juce::Component {
+public:
+    SessionDialog(juce::TextButton& save, juce::TextButton& load, juce::TextButton& clear)
+        : saveButton(save), loadButton(load), clearButton(clear) {
+        addAndMakeVisible(saveButton);
+        addAndMakeVisible(loadButton);
+        addAndMakeVisible(clearButton);
+        closeButton.setButtonText("Close");
+        closeButton.onClick = [this] { close(); };
+        addAndMakeVisible(closeButton);
+    }
+
+    void open(juce::Component& owner) {
+        setBounds(owner.getLocalBounds());
+        setVisible(true);
+        toFront(true);
+        juce::Component::SafePointer<SessionDialog> safeThis(this);
+        enterModalState(true,
+                        juce::ModalCallbackFunction::create([safeThis](int) {
+                            if (safeThis != nullptr)
+                                safeThis->setVisible(false);
+                        }),
+                        false);
+    }
+
+    void close() {
+        exitModalState(0);
+        setVisible(false);
+    }
+
+    void paint(juce::Graphics& g) override {
+        g.fillAll(juce::Colours::black.withAlpha(0.55f));
+        g.setColour(juce::Colour(0xff1f232b));
+        g.fillRoundedRectangle(panel.toFloat(), 8.0f);
+        g.setColour(juce::Colour(0xff3c4454));
+        g.drawRoundedRectangle(panel.toFloat().reduced(0.5f), 8.0f, 1.0f);
+        g.setColour(juce::Colour(0xffe6eaf0));
+        g.setFont(17.0f);
+        g.drawText("Session", titleArea, juce::Justification::centredLeft);
+    }
+
+    void resized() override {
+        const int panelWidth = juce::jmin(juce::jmax(240, getWidth() - 40), 360);
+        panel = getLocalBounds().withSizeKeepingCentre(panelWidth, 264);
+        auto area = panel.reduced(18);
+        titleArea = area.removeFromTop(28);
+        area.removeFromTop(8);
+
+        const auto place = [&area](juce::Component& component) {
+            component.setBounds(area.removeFromTop(40).reduced(0, 2));
+            area.removeFromTop(8);
+        };
+
+        place(saveButton);
+        place(loadButton);
+        place(clearButton);
+        place(closeButton);
+    }
+
+    void mouseDown(const juce::MouseEvent& e) override {
+        if (! panel.contains(e.getPosition()))
+            close();
+    }
+
+private:
+    juce::TextButton& saveButton;
+    juce::TextButton& loadButton;
+    juce::TextButton& clearButton;
+    juce::TextButton closeButton;
+    juce::Rectangle<int> panel;
+    juce::Rectangle<int> titleArea;
+};
+
 inline float maxLaneHeightPx() {
     // Cap lane height at roughly 8mm scaled by the display's physical DPI so
     // lanes stay usable when there are only a few drums in the kit.

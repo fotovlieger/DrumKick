@@ -90,7 +90,15 @@ public:
 
         g.setColour(juce::Colour(0xffe6eaf0));
         g.setFont(17.0f);
-        g.drawText("Drum Pattern", 14, 10, juce::jmax(0, getWidth() - 400), 34,
+        juce::String title = "Drum Pattern";
+
+        if (currentFile != juce::File())
+            title += " - " + currentFile.getFileName();
+
+        if (dirty && (! hits.empty() || markers.count() > 0))
+            title += " *";
+
+        g.drawText(title, 14, 10, juce::jmax(0, getWidth() - 400), 34,
                    juce::Justification::centredLeft);
 
         const auto graphArea = getGraphArea();
@@ -229,7 +237,7 @@ private:
         const double markerTime = juce::jmax(
             0.0, drumkick::snapToSixteenthMs(xToTimeMs(pos.x), 0.0, gridBeatMs, snapOffsetMs));
         markers.add(markerTime);
-        repaint();
+        markDirty();
     }
 
     double clampVisibleForComponent(double ms) const override {
@@ -294,13 +302,27 @@ private:
             hits.push_back({ note, step });
         }
 
+        markDirty();
+
         if (onHitsChanged)
             onHitsChanged();
     }
 
+    void markDirty() {
+        dirty = true;
+        repaint();
+    }
+
     void openMarkerDialog(int index) {
-        markers.openDialog(this, index, [this](int i) { deleteBeforeMarker(i); },
-                           [this](int i) { deleteAfterMarker(i); }, [this] { repaint(); });
+        const auto before = serializePattern();
+        markers.openDialog(
+            this, index, [this](int i) { deleteBeforeMarker(i); },
+            [this](int i) { deleteAfterMarker(i); }, [this, before] {
+                if (serializePattern() != before)
+                    markDirty();
+                else
+                    repaint();
+            });
     }
 
     void deleteBeforeMarker(int index) {
@@ -317,10 +339,10 @@ private:
                    hits.end());
         markers.eraseBefore(index);
 
+        markDirty();
+
         if (hits.size() != oldSize && onHitsChanged)
             onHitsChanged();
-
-        repaint();
     }
 
     void deleteAfterMarker(int index) {
@@ -337,10 +359,10 @@ private:
                    hits.end());
         markers.eraseAfter(index);
 
+        markDirty();
+
         if (hits.size() != oldSize && onHitsChanged)
             onHitsChanged();
-
-        repaint();
     }
 
     void fitViewToPattern() {
@@ -455,6 +477,7 @@ private:
 
         hits = std::move(loadedHits);
         markers.replaceLoaded(std::move(loadedMarkers));
+        dirty = false;
         fitViewToPattern();
 
         if (onHitsChanged)
@@ -469,7 +492,7 @@ private:
     void clearPattern() {
         hits.clear();
         markers.clear();
-        repaint();
+        markDirty();
 
         if (onHitsChanged)
             onHitsChanged();
@@ -519,6 +542,8 @@ private:
         }
 
         hits = std::move(importedHits);
+        currentFile = juce::File();
+        dirty = true;
         fitViewToPattern();
 
         if (onHitsChanged)
@@ -577,6 +602,8 @@ private:
         }
 
         currentFile = file;
+        dirty = false;
+        repaint();
     }
 
     void saveToCurrentOrPrompt() {
@@ -666,6 +693,7 @@ private:
 
                                      if (safeThis->loadPattern(file.loadFileAsString())) {
                                          safeThis->currentFile = file;
+                                         safeThis->repaint();
                                      }
                                      else {
                                          juce::AlertWindow::showMessageBoxAsync(
@@ -685,6 +713,7 @@ private:
     bool viewInitialised = false;
     std::unique_ptr<juce::FileChooser> fileChooser;
     juce::File currentFile;
+    bool dirty = false;
     juce::TextButton loadButton;
     juce::TextButton saveButton;
     juce::TextButton saveAsButton;

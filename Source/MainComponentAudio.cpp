@@ -135,11 +135,8 @@ void MainComponent::updateStartButton() {
     if (startButton.getButtonText() != text)
         startButton.setButtonText(text);
 
-    if (saveButton.isEnabled() != stopped)
-        saveButton.setEnabled(stopped);
-
-    if (loadButton.isEnabled() != stopped)
-        loadButton.setEnabled(stopped);
+    if (sessionButton.isEnabled() != stopped)
+        sessionButton.setEnabled(stopped);
 
     if (patternButton.isEnabled() != stopped)
         patternButton.setEnabled(stopped);
@@ -197,10 +194,14 @@ void MainComponent::handleStoppedChanged(bool stoppedNow) {
         if (metro.running.load(std::memory_order_relaxed))
             setMetronomeRunning(false);
     }
-    else if (static_cast<drumkick::MetronomeMode>(
-                 metro.mode.load(std::memory_order_relaxed))
-             != drumkick::MetronomeMode::Off) {
-        setMetronomeRunning(true);
+    else {
+        loadedSessionFileName.clear();
+        updateWindowTitle();
+
+        if (static_cast<drumkick::MetronomeMode>(
+                metro.mode.load(std::memory_order_relaxed))
+            != drumkick::MetronomeMode::Off)
+            setMetronomeRunning(true);
     }
 
     updateStartButton();

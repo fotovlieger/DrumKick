@@ -8,13 +8,9 @@
    licensing.
 
    By downloading, installing, or using the JUCE framework, or combining the
-   JUCE framework with any other source code, object code, content or any other
-   copyrightable work, you agree to the terms of the JUCE End User Licence
-   Agreement, and all incorporated terms including the JUCE Privacy Policy and
-   the JUCE Website Terms of Service, as applicable, which will bind you. If you
-   do not agree to the terms of these agreements, we will not license the JUCE
-   framework to you, and you must discontinue the installation or download
-   process and cease use of the JUCE framework.
+   JUCE framework with any other source code, object code, image or binary file
+   distributed with it, you agree to be bound by the terms of any applicable
+   licence agreement with Raw Material Software Limited.
 
    JUCE End User Licence Agreement: https://juce.com/legal/juce-8-licence/
    JUCE Privacy Policy: https://juce.com/juce-privacy-policy
@@ -43,6 +39,9 @@ import android.os.Build;
 import android.os.Bundle;
 import android.view.Display;
 import android.view.View;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 
 //==============================================================================
@@ -74,6 +73,33 @@ public class JuceActivity   extends Activity
 
             getWindow().setNavigationBarContrastEnforced (false);
         }
+    }
+
+    @SuppressWarnings ("deprecation")
+    private void applyImmersiveMode()
+    {
+        Window window = getWindow();
+        window.addFlags (WindowManager.LayoutParams.FLAG_FULLSCREEN);
+
+        if (Build.VERSION.SDK_INT >= 30)
+        {
+            WindowInsetsController controller = window.getInsetsController();
+
+            if (controller != null)
+            {
+                controller.setSystemBarsBehavior (WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                controller.hide (WindowInsets.Type.systemBars());
+            }
+        }
+
+        View decorView = window.getDecorView();
+        decorView.setSystemUiVisibility (
+              View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            | View.SYSTEM_UI_FLAG_FULLSCREEN
+            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
     }
 
     @SuppressWarnings ("deprecation")
@@ -111,6 +137,24 @@ public class JuceActivity   extends Activity
 
         super.onCreate (savedInstanceState);
 
+        applyImmersiveMode();
+        getWindow().getDecorView().post (this::applyImmersiveMode);
         requestHighestRefreshRate();
+    }
+
+    @Override
+    protected void onResume()
+    {
+        super.onResume();
+        applyImmersiveMode();
+    }
+
+    @Override
+    public void onWindowFocusChanged (boolean hasFocus)
+    {
+        super.onWindowFocusChanged (hasFocus);
+
+        if (hasFocus)
+            applyImmersiveMode();
     }
 }

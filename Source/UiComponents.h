@@ -18,6 +18,86 @@ inline juce::Colour noteColour(int note) {
     return juce::Colour(0xffa0a6b0);
 }
 
+class BrandLogo : public juce::Component {
+public:
+    void paint(juce::Graphics& g) override {
+        const auto b = getLocalBounds().toFloat();
+        const float w = b.getWidth();
+        const float u = w / 512.0f;
+        const auto xAt = [&](float x) { return b.getX() + x * u; };
+        const auto yAt = [&](float y) { return b.getY() + y * u; };
+
+        g.setColour(juce::Colour(0xff15171c));
+        g.fillRoundedRectangle(b, w * 0.225f);
+
+        const auto disc = [&](float r, juce::Colour c) {
+            g.setColour(c);
+            g.fillEllipse(xAt(256.0f - r), yAt(256.0f - r), 2.0f * r * u, 2.0f * r * u);
+        };
+        disc(150.0f, juce::Colour(0xffff4d4d));
+        disc(120.0f, juce::Colour(0xff101217));
+        disc(112.0f, juce::Colour(0xffff9e2e));
+        disc(82.0f, juce::Colour(0xff101217));
+        disc(74.0f, juce::Colour(0xffffe04d));
+        disc(42.0f, juce::Colour(0xff101217));
+        disc(34.0f, juce::Colour(0xffff4d4d));
+
+        const float c = 0.70710678f;
+        const auto p = [&](float lx, float ly) {
+            return juce::Point<float>(xAt(256.0f + (lx * c + ly * c) * 1.0f),
+                                      yAt(256.0f + (-lx * c + ly * c) * 1.0f));
+        };
+        const auto addPoly = [&](juce::Path& path, std::initializer_list<juce::Point<float>> pts) {
+            auto it = pts.begin();
+            path.startNewSubPath(it->x, it->y);
+            for (++it; it != pts.end(); ++it)
+                path.lineTo(it->x, it->y);
+            path.closeSubPath();
+        };
+
+        const float s = 14.0f;
+        const float fh = 30.0f;
+        const auto tail = p(-218.0f, 0.0f);
+        const auto shaftEnd = p(-72.0f, 0.0f);
+        g.setColour(juce::Colour(0xff101217));
+        g.drawLine(tail.x, tail.y, shaftEnd.x, shaftEnd.y, juce::jmax(2.2f, 30.0f * u));
+        g.setColour(juce::Colours::white);
+        g.drawLine(tail.x, tail.y, shaftEnd.x, shaftEnd.y, juce::jmax(1.2f, 16.0f * u));
+
+        juce::Path head;
+        addPoly(head, { p(8.0f, 0.0f), p(-104.0f, 38.0f), p(-84.0f, 0.0f), p(-104.0f, -38.0f) });
+        g.setColour(juce::Colour(0xff101217));
+        g.strokePath(head, juce::PathStrokeType(juce::jmax(1.6f, 14.0f * u)));
+        g.setColour(juce::Colours::white);
+        g.fillPath(head);
+
+        g.setColour(juce::Colour(0xff4db8ff));
+        for (int i = 0; i < 3; ++i) {
+            const float xc = -210.0f + static_cast<float>(i) * 34.0f;
+            const float bw = 22.0f;
+            const float skew = 18.0f;
+            juce::Path fin;
+            addPoly(fin, { p(xc, -s), p(xc - skew, -s - fh),
+                           p(xc - skew + bw, -s - fh), p(xc + bw, -s) });
+            addPoly(fin, { p(xc, s), p(xc - skew, s + fh),
+                           p(xc - skew + bw, s + fh), p(xc + bw, s) });
+            g.fillPath(fin);
+        }
+    }
+};
+
+class BpmSliderLookAndFeel : public juce::LookAndFeel_V4 {
+public:
+    static constexpr int labelGap = 46;
+
+    juce::Slider::SliderLayout getSliderLayout(juce::Slider& slider) override {
+        auto layout = juce::LookAndFeel_V4::getSliderLayout(slider);
+        if (layout.sliderBounds.getWidth() > labelGap + 20)
+            layout.sliderBounds.setRight(layout.sliderBounds.getRight() - labelGap);
+        return layout;
+    }
+};
+
 class MetronomeButton : public juce::Button {
 public:
     MetronomeButton() : juce::Button("Metronome") {}

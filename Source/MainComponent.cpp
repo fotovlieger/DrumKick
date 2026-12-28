@@ -49,7 +49,8 @@ MainComponent::MainComponent() {
     }
 
     bpmLabel.setText("BPM", juce::dontSendNotification);
-    bpmLabel.setJustificationType(juce::Justification::centredRight);
+    bpmLabel.setJustificationType(juce::Justification::centred);
+    bpmLabel.setInterceptsMouseClicks(false, false);
     uiRoot.addAndMakeVisible(bpmLabel);
 
     bpmSlider.setSliderStyle(juce::Slider::LinearHorizontal);
@@ -70,7 +71,9 @@ MainComponent::MainComponent() {
     bpmSlider.setColour(juce::Slider::backgroundColourId, juce::Colour(0xff3c4454));
     bpmSlider.setColour(juce::Slider::trackColourId, juce::Colour(0xff4db8ff));
     bpmSlider.setColour(juce::Slider::thumbColourId, juce::Colour(0xff4db8ff));
+    bpmSlider.setLookAndFeel(&bpmSliderLookAndFeel);
     uiRoot.addAndMakeVisible(bpmSlider);
+    bpmLabel.toFront(false);
 
     metroButton.setModeLabel(drumkick::metronomeModeLabel(drumkick::MetronomeMode::Off));
     metroButton.onClick = [this] { cycleMetronomeMode(); };
@@ -207,6 +210,14 @@ MainComponent::MainComponent() {
             graph.repaint();
     };
 
+    brandLabel.setText("DrumKick", juce::dontSendNotification);
+    brandLabel.setFont(juce::Font(juce::FontOptions(16.0f)).boldened());
+    brandLabel.setColour(juce::Label::textColourId, juce::Colour(0xffe6eaf0));
+    brandLabel.setJustificationType(juce::Justification::centredLeft);
+    brandLabel.setInterceptsMouseClicks(false, false);
+    uiRoot.addAndMakeVisible(brandLogo);
+    uiRoot.addAndMakeVisible(brandLabel);
+
     versionLabel.setText("v" JUCE_APPLICATION_VERSION_STRING, juce::dontSendNotification);
     versionLabel.setFont(juce::FontOptions(11.0f));
     versionLabel.setColour(juce::Label::textColourId, juce::Colour(0xff6b7382));
@@ -233,6 +244,7 @@ MainComponent::MainComponent() {
 
 MainComponent::~MainComponent() {
     stopTimer();
+    bpmSlider.setLookAndFeel(nullptr);
     settings.saveIfNeeded();
     for (auto& open : midiInputs)
         open.input->stop();
@@ -308,34 +320,39 @@ void MainComponent::layoutUi() {
 
     auto top = area.removeFromTop(48);
     // Reserve the hamburger first so it always stays at the far right.
-    hamburgerButton.setBounds(top.removeFromRight(44).reduced(0, 8));
+    hamburgerButton.setBounds(top.removeFromRight(42).reduced(0, 9));
     top.removeFromRight(6);
-    // 632px covers versionLabel/bpmLabel (82) plus all fixed-width controls
-    // after the slider (550). Keeping it exact prevents overflow at min width.
-    const int sliderWidth = juce::jlimit(90, 272, top.getWidth() - 632);
-    versionLabel.setBounds(top.removeFromLeft(42));
+    // 680px covers brand + version + all fixed-width controls other than the slider.
+    const int sliderWidth = juce::jlimit(90, 272, top.getWidth() - 680);
+
+    brandLogo.setBounds(top.removeFromLeft(28).withSizeKeepingCentre(28, 28));
+    top.removeFromLeft(4);
+    brandLabel.setBounds(top.removeFromLeft(76).reduced(0, 9));
     top.removeFromLeft(6);
-    bpmLabel.setBounds(top.removeFromLeft(34));
+    versionLabel.setBounds(top.removeFromLeft(42));
+    top.removeFromLeft(10);
 
     auto sliderArea = top.removeFromLeft(sliderWidth);
-    sliderArea.setX(sliderArea.getX() - 10);
-    sliderArea.setWidth(sliderArea.getWidth() + 10);
     bpmSlider.setBounds(sliderArea.reduced(0, 8));
+    const auto sliderBounds = bpmSlider.getBounds();
+    bpmLabel.setBounds(sliderBounds.getRight() - 64 - BpmSliderLookAndFeel::labelGap + 2,
+                       sliderBounds.getY(), BpmSliderLookAndFeel::labelGap - 6,
+                       sliderBounds.getHeight());
 
     top.removeFromLeft(8);
-    metroButton.setBounds(top.removeFromLeft(84).reduced(0, 8));
+    metroButton.setBounds(top.removeFromLeft(80).reduced(0, 9));
     top.removeFromLeft(4);
     beatArea = top.removeFromLeft(100);
     top.removeFromLeft(6);
-    startButton.setBounds(top.removeFromLeft(76).reduced(0, 8));
+    startButton.setBounds(top.removeFromLeft(68).reduced(0, 9));
     top.removeFromLeft(6);
-    sessionButton.setBounds(top.removeFromLeft(70).reduced(0, 8));
+    sessionButton.setBounds(top.removeFromLeft(64).reduced(0, 9));
     top.removeFromLeft(6);
-    patternButton.setBounds(top.removeFromLeft(70).reduced(0, 8));
+    patternButton.setBounds(top.removeFromLeft(68).reduced(0, 9));
     top.removeFromLeft(6);
-    kitButton.setBounds(top.removeFromLeft(54).reduced(0, 8));
+    kitButton.setBounds(top.removeFromLeft(46).reduced(0, 9));
     top.removeFromLeft(6);
-    exitButton.setBounds(top.removeFromRight(54).reduced(0, 8));
+    exitButton.setBounds(top.removeFromRight(46).reduced(0, 9));
 
     auto info = area.removeFromTop(20);
     const int timingWidth = juce::jmin(360, info.getWidth());
@@ -520,6 +537,8 @@ void MainComponent::updateGraphGrid() {
 }
 
 void MainComponent::setMainControlsVisible(bool visible) {
+    brandLogo.setVisible(visible);
+    brandLabel.setVisible(visible);
     versionLabel.setVisible(visible);
     bpmLabel.setVisible(visible);
     bpmSlider.setVisible(visible);

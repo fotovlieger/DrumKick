@@ -101,6 +101,9 @@ private:
 
     SettingsStore settings;
     HitGraph graph;
+    BpmSliderLookAndFeel bpmSliderLookAndFeel;
+    BrandLogo brandLogo;
+    juce::Label brandLabel;
     juce::Label versionLabel;
     juce::Label bpmLabel;
     juce::Slider bpmSlider;

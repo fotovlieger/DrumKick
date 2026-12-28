@@ -12,6 +12,7 @@
                      android:usesPermissionFlags="neverForLocation" />
 
     <application android:label="@string/app_name"
+                 android:theme="@style/DrumKickTheme"
                  android:name="com.rmsl.juce.JuceApp"
                  android:icon="@mipmap/ic_launcher"
                  android:allowBackup="false"

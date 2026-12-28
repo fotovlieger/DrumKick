@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.22)
 project(DrumKick VERSION 0.1.0 LANGUAGES C CXX)
 
+option(DRUMKICK_ENABLE_LTO "Enable link-time optimization in Release builds" ON)
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
@@ -38,16 +40,19 @@ target_compile_definitions(DrumKick PRIVATE
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:DrumKick,JUCE_PRODUCT_NAME>"
-    JUCE_APPLICATION_VERSION_STRING="0.1.51"
+    JUCE_APPLICATION_VERSION_STRING="0.1.52"
 )
 
 target_link_libraries(DrumKick PRIVATE
     juce::juce_audio_utils
     PUBLIC
     juce::juce_recommended_config_flags
-    juce::juce_recommended_lto_flags
     juce::juce_recommended_warning_flags
 )
+
+if(DRUMKICK_ENABLE_LTO)
+    target_link_libraries(DrumKick PUBLIC juce::juce_recommended_lto_flags)
+endif()
 
 if(ANDROID)
     # JUCE's Android Java glue (Java.java) loads "libjuce_jni.so".

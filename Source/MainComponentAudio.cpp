@@ -224,6 +224,9 @@ void MainComponent::handleStoppedChanged(bool stoppedNow) {
 }
 
 void MainComponent::timerCallback() {
+    if (currentSafeAreaInsets() != appliedSafeAreaInsets)
+        resized();
+
     // Output latency is measured on the message thread; storing it atomically
     // lets the audio thread keep running while the UI compensates timestamps.
     double latencyMs = 0.0;

@@ -89,6 +89,7 @@ private:
     void handleStoppedChanged(bool stoppedNow);
     void refreshMidiInputs();
     void timerCallback() override;
+    juce::BorderSize<int> currentSafeAreaInsets() const;
     void resetSettings();
     bool useNativeFileChooser() const;
     juce::File getSessionsDirectory() const;
@@ -177,5 +178,6 @@ private:
     int clickSamplesTotal = 1;
 
     std::vector<OpenMidiInput> midiInputs;
+    juce::BorderSize<int> appliedSafeAreaInsets;
     UiRoot uiRoot { *this };
 };

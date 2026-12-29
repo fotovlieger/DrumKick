@@ -323,8 +323,25 @@ void MainComponent::paintUi(juce::Graphics& g) {
     }
 }
 
+juce::BorderSize<int> MainComponent::currentSafeAreaInsets() const {
+   #if JUCE_ANDROID
+    const auto& displays = juce::Desktop::getInstance().getDisplays();
+    const auto* display = displays.getDisplayForRect(getScreenBounds());
+
+    if (display == nullptr)
+        display = displays.getPrimaryDisplay();
+
+    if (display != nullptr)
+        return display->safeAreaInsets;
+   #endif
+
+    return {};
+}
+
 void MainComponent::resized() {
-    const auto bounds = getLocalBounds();
+    const auto fullBounds = getLocalBounds();
+    appliedSafeAreaInsets = currentSafeAreaInsets();
+    const auto bounds = appliedSafeAreaInsets.subtractedFrom(fullBounds);
     const float targetScale = juce::jlimit(0.7f, 2.0f,
         juce::jmin(static_cast<float>(bounds.getWidth()) / 1100.0f,
                    static_cast<float>(bounds.getHeight()) / 620.0f));
@@ -332,8 +349,10 @@ void MainComponent::resized() {
     const int logicalHeight = juce::jmax(1, juce::roundToInt(bounds.getHeight() / targetScale));
     const float scale = juce::jmin(static_cast<float>(bounds.getWidth()) / static_cast<float>(logicalWidth),
                                    static_cast<float>(bounds.getHeight()) / static_cast<float>(logicalHeight));
-    const float offsetX = (static_cast<float>(bounds.getWidth()) - logicalWidth * scale) * 0.5f;
-    const float offsetY = (static_cast<float>(bounds.getHeight()) - logicalHeight * scale) * 0.5f;
+    const float offsetX = static_cast<float>(bounds.getX())
+                        + (static_cast<float>(bounds.getWidth()) - logicalWidth * scale) * 0.5f;
+    const float offsetY = static_cast<float>(bounds.getY())
+                        + (static_cast<float>(bounds.getHeight()) - logicalHeight * scale) * 0.5f;
 
     uiRoot.setTransform(juce::AffineTransform());
     uiRoot.setBounds(0, 0, logicalWidth, logicalHeight);

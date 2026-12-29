@@ -82,6 +82,10 @@ private:
     void setMetronomeMode(drumkick::MetronomeMode mode);
     void cycleMetronomeMode();
     void updatePatternSteps();
+    void resetLiveTiming();
+    void resetSimulation();
+    bool loadSimulationNotes();
+    void tickSimulation(double nowMs);
     void handleStoppedChanged(bool stoppedNow);
     void refreshMidiInputs();
     void timerCallback() override;
@@ -128,6 +132,7 @@ private:
     juce::TextButton sessionButton;
     juce::TextButton patternButton;
     juce::TextButton kitButton;
+    juce::TextButton simButton;
     juce::TextButton exitButton;
     PatternEditor patternEditor { settings };
     KitEditor kitEditor { settings };
@@ -143,9 +148,18 @@ private:
     double lastRunStartSeen = 0.0;
     double lastSavedZoom = drumkick::defaultVisibleMs;
     std::vector<drumkick::KitDrum> kit;
+    std::vector<drumkick::PatternHit> activePatternHits;
+    std::vector<drumkick::PatternEventKey> liveUsedPatternEvents;
+    std::vector<double> liveUsedPatternEventTimes;
+    std::vector<drumkick::MidiHit> simNotes;
+    size_t simNextNoteIndex = 0;
+    double simAnchorMs = 0.0;
+    bool simPrepared = false;
+    bool simAnchorAtRunStart = false;
     bool barsMode = true;
     juce::String loadedSessionFileName;
     juce::File currentSessionFile;
+    juce::File lastReadSessionFile;
     std::unique_ptr<juce::FileChooser> sessionFileChooser;
 
     MetroState metro;

@@ -174,11 +174,7 @@ void MainComponent::setMetronomeRunning(bool shouldRun) {
         metro.lastBeatMs.store(0.0, std::memory_order_relaxed);
     }
 
-    // Timing stats only cover the current metronome run.
-    {
-        const juce::SpinLock::ScopedLockType lock(timingLock);
-        timing.reset();
-    }
+    resetLiveTiming();
     uiRoot.repaint();
 }
 
@@ -203,6 +199,12 @@ void MainComponent::cycleMetronomeMode() {
 }
 
 void MainComponent::handleStoppedChanged(bool stoppedNow) {
+    resetLiveTiming();
+    resetSimulation();
+
+    if (! stoppedNow && simButton.getToggleState())
+        simAnchorAtRunStart = true;
+
     if (stoppedNow) {
         if (metro.running.load(std::memory_order_relaxed))
             setMetronomeRunning(false);
@@ -222,8 +224,6 @@ void MainComponent::handleStoppedChanged(bool stoppedNow) {
 }
 
 void MainComponent::timerCallback() {
-    drainPendingMidiHits();
-
     // Output latency is measured on the message thread; storing it atomically
     // lets the audio thread keep running while the UI compensates timestamps.
     double latencyMs = 0.0;
@@ -242,9 +242,17 @@ void MainComponent::timerCallback() {
     if (runStart > 0.0 && runStart != lastRunStartSeen) {
         lastRunStartSeen = runStart;
         gridOriginMs = runStart + latencyMs;
+        resetLiveTiming();
+
+        if (! graph.isStopped() && simButton.getToggleState()) {
+            resetSimulation();
+            simAnchorAtRunStart = true;
+        }
     }
 
     updateGraphGrid();
+    drainPendingMidiHits();
+    tickSimulation(juce::Time::getMillisecondCounterHiRes());
 
     uiRoot.repaint(beatArea);
     updateStartButton();
@@ -272,28 +280,30 @@ void MainComponent::timerCallback() {
     }
    #endif
 
-    const bool running = metro.running.load(std::memory_order_relaxed);
+    drumkick::TimingSummary snapshot;
+    {
+        const juce::SpinLock::ScopedLockType lock(timingLock);
+        timing.prune(juce::Time::getMillisecondCounterHiRes());
+        snapshot = timing.summary();
+    }
+    graph.setLiveTimingStats(snapshot);
+
     juce::String timingText;
 
-    if (! running) {
+    if (graph.isStopped()) {
         timingText = "Metronome timing: stopped";
     }
+    else if (snapshot.count == 0) {
+        timingText = juce::String::formatted("Hit --   Mean --   RMS --   n=0   comp %d ms",
+                                             juce::roundToInt(latencyMs));
+    }
     else {
-        drumkick::TimingStats snapshot;
-        {
-            const juce::SpinLock::ScopedLockType lock(timingLock);
-            snapshot = timing;
-        }
-
-        if (snapshot.count == 0)
-            timingText = juce::String::formatted("Hit --   Jitter --   n=0   comp %d ms",
-                                                 juce::roundToInt(latencyMs));
-        else
-            timingText = juce::String::formatted("Hit %+d ms   Jitter %d ms   n=%d   comp %d ms",
-                                                 juce::roundToInt(snapshot.last),
-                                                 juce::roundToInt(snapshot.jitterMs()),
-                                                 snapshot.count,
-                                                 juce::roundToInt(latencyMs));
+        timingText = juce::String::formatted("Hit %+d ms   Mean %+d ms   RMS %d ms   n=%d   comp %d ms",
+                                             juce::roundToInt(snapshot.last),
+                                             juce::roundToInt(snapshot.mean),
+                                             juce::roundToInt(snapshot.rmsMs),
+                                             snapshot.count,
+                                             juce::roundToInt(latencyMs));
     }
 
     updateFilesLabel();

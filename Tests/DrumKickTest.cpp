@@ -117,19 +117,26 @@ int main() {
     assert(std::abs(timingErrorBarHeight(-70.0, 100.0f) - 70.0f) < 1e-6f);
     assert(std::abs(timingErrorBarHeight(90.0, 100.0f) - 70.0f) < 1e-6f);
 
-    // Welford timing stats: offsets 10, -10, 10 -> mean 10/3, sample SD 11.547..
+    // Rolling timing stats: offsets 10, -10, 10 -> mean 10/3, RMS 10.
     {
         TimingStats stats;
-        stats.add(10.0);
-        stats.add(-10.0);
-        stats.add(10.0);
+        stats.add(10.0, 1000.0);
+        stats.add(-10.0, 2000.0);
+        stats.add(10.0, 3000.0);
         assert(stats.count == 3);
         assert(std::abs(stats.last - 10.0) < 1e-9);
         assert(std::abs(stats.mean - 10.0 / 3.0) < 1e-9);
-        assert(std::abs(stats.jitterMs() - 11.547005383792516) < 1e-6);
+        assert(std::abs(stats.rmsErrorMs() - 10.0) < 1e-6);
+        stats.prune(6001.0);
+        assert(stats.count == 2);
+        assert(std::abs(stats.mean) < 1e-9);
+        assert(std::abs(stats.rmsErrorMs() - 10.0) < 1e-6);
+        stats.prune(8001.0);
+        assert(stats.count == 0);
+        assert(stats.rmsErrorMs() == 0.0);
         stats.reset();
         assert(stats.count == 0);
-        assert(stats.jitterMs() == 0.0);
+        assert(stats.last == 0.0);
     }
 
     // 3/4 meter: beat indices wrap 0,1,2,0.
@@ -158,6 +165,34 @@ int main() {
     assert(patternStepAtTimeMs(0.0, 0.0, 500.0) == 0);
     assert(patternStepAtTimeMs(-100.0, 0.0, 500.0) == 0);
     assert(patternStepAtTimeMs(99999.0, 0.0, 500.0) == 800);
+
+    // Live pattern matching: nearest unused event within +/-100ms.
+    {
+        const std::vector<PatternHit> pattern { { 36, 0 }, { 36, 4 } };
+        std::vector<PatternEventKey> used;
+        PatternEventKey key;
+        double errorMs = 0.0;
+        double eventTimeMs = 0.0;
+        assert(findNearestPatternEvent(pattern, 36, 10.0, 0.0, 500.0, 4, used,
+                                       key, errorMs, eventTimeMs));
+        assert(key == (PatternEventKey { 0, 0 }));
+        assert(std::abs(errorMs - 10.0) < 1e-9);
+        assert(std::abs(eventTimeMs) < 1e-9);
+        used.push_back(key);
+        assert(! findNearestPatternEvent(pattern, 36, 12.0, 0.0, 500.0, 4, used,
+                                         key, errorMs, eventTimeMs));
+        assert(findNearestPatternEvent(pattern, 36, 490.0, 0.0, 500.0, 4, used,
+                                       key, errorMs, eventTimeMs));
+        assert(key == (PatternEventKey { 0, 1 }));
+        assert(std::abs(errorMs + 10.0) < 1e-9);
+        used.push_back(key);
+        assert(findNearestPatternEvent(pattern, 36, 2010.0, 0.0, 500.0, 4, used,
+                                       key, errorMs, eventTimeMs));
+        assert(key == (PatternEventKey { 1, 0 }));
+        assert(std::abs(errorMs - 10.0) < 1e-9);
+        assert(! findNearestPatternEvent(pattern, 38, 0.0, 0.0, 500.0, 4, used,
+                                         key, errorMs, eventTimeMs));
+    }
 
     // MIDI hit queue preserves receipt timestamps and drops oldest entries when full.
     {
@@ -374,13 +409,13 @@ int main() {
         assert(std::abs(stats[0].minErrorMs + 10.0) < 1e-9);
         assert(std::abs(stats[0].maxErrorMs - 10.0) < 1e-9);
         assert(std::abs(stats[0].meanErrorMs) < 1e-9);
-        assert(std::abs(stats[0].stdErrorMs - std::sqrt(200.0)) < 1e-6);
+        assert(std::abs(stats[0].rmsErrorMs - 10.0) < 1e-6);
         assert(stats[1].barIndex == 1);
         assert(stats[1].matched == 1);
         assert(stats[1].missed == 0);
         assert(stats[1].extra == 0);
         assert(std::abs(stats[1].meanErrorMs + 20.0) < 1e-9);
-        assert(stats[1].stdErrorMs == 0.0);
+        assert(std::abs(stats[1].rmsErrorMs - 20.0) < 1e-6);
 
         const auto total = aggregateBarPatternStats(stats);
         assert(total.matched == 3);
@@ -389,7 +424,7 @@ int main() {
         assert(std::abs(total.minErrorMs + 20.0) < 1e-9);
         assert(std::abs(total.maxErrorMs - 10.0) < 1e-9);
         assert(std::abs(total.meanErrorMs + 20.0 / 3.0) < 1e-9);
-        assert(std::abs(total.stdErrorMs - std::sqrt(700.0 / 3.0)) < 1e-6);
+        assert(std::abs(total.rmsErrorMs - std::sqrt(200.0)) < 1e-6);
     }
 
     // 16th-note step scheduler fires once per 16th and wraps across two measures.

@@ -23,6 +23,8 @@ public:
     struct Hit {
         int note;
         double timeMs;
+        bool hasError = false;
+        double errorMs = 0.0;
     };
 
     HitGraph() {
@@ -41,7 +43,7 @@ public:
        #endif
     }
 
-    void addHit(int note, double timeMs) {
+    void addHit(int note, double timeMs, bool hasError = false, double errorMs = 0.0) {
         if (note < 0 || note >= 128)
             return;
 
@@ -52,7 +54,7 @@ public:
         if (hits.size() >= 20000)
             hits.erase(hits.begin(), hits.begin() + 4000);
 
-        hits.push_back({ note, timeMs });
+        hits.push_back({ note, timeMs, hasError, errorMs });
     }
 
     void setStopped(bool shouldStop) {
@@ -118,6 +120,10 @@ public:
     void setPatternOverlay(const std::vector<drumkick::PatternHit>& newHits) {
         patternOverlayHits = newHits;
         repaint();
+    }
+
+    void setLiveTimingStats(const drumkick::TimingSummary& stats) {
+        liveTimingStats = stats;
     }
 
     void setGrid(double originMs, double newBeatMs, int newBeatsPerBar, bool shouldShowBars) {
@@ -280,6 +286,7 @@ private:
     MarkerTrack markers;
 
     std::vector<drumkick::PatternHit> patternOverlayHits;
+    drumkick::TimingSummary liveTimingStats;
     double lastPruneMs = 0.0;
 
     double gridOriginMs = 0.0;

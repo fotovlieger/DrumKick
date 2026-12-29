@@ -36,27 +36,130 @@ void MainComponent::applyKit(std::vector<drumkick::KitDrum> newKit) {
     settings.saveIfNeeded();
 }
 
+
+void MainComponent::resetSimulation() {
+    simPrepared = false;
+    simAnchorAtRunStart = false;
+    simNextNoteIndex = 0;
+    simAnchorMs = 0.0;
+    simNotes.clear();
+}
+
+bool MainComponent::loadSimulationNotes() {
+    simNotes.clear();
+
+    if (lastReadSessionFile == juce::File() || ! lastReadSessionFile.existsAsFile())
+        return false;
+
+    const auto parsed = juce::JSON::parse(lastReadSessionFile.loadFileAsString());
+    auto* root = parsed.getDynamicObject();
+
+    if (root == nullptr || root->getProperty("format").toString() != "DrumKickSession")
+        return false;
+
+    if (auto* notes = root->getProperty("notes").getArray()) {
+        for (const auto& item : *notes) {
+            auto* obj = item.getDynamicObject();
+
+            if (obj == nullptr)
+                continue;
+
+            const int note = static_cast<int>(obj->getProperty("note"));
+            const double timeMs = static_cast<double>(obj->getProperty("time"));
+
+            if (note >= 0 && note < 128)
+                simNotes.push_back({ note, timeMs });
+        }
+    }
+
+    std::sort(simNotes.begin(), simNotes.end(),
+              [](const drumkick::MidiHit& a, const drumkick::MidiHit& b) {
+                  return a.timeMs < b.timeMs;
+              });
+    return ! simNotes.empty();
+}
+
+void MainComponent::tickSimulation(double nowMs) {
+    if (graph.isStopped() || ! simButton.getToggleState())
+        return;
+
+    if (metro.running.load(std::memory_order_relaxed)
+        && metro.runStartMs.load(std::memory_order_relaxed) <= 0.0)
+        return;
+
+    if (! simPrepared) {
+        if (! loadSimulationNotes()) {
+            simPrepared = true;
+            return;
+        }
+
+        simNextNoteIndex = 0;
+        simAnchorMs = simAnchorAtRunStart ? gridOriginMs : nowMs;
+        simPrepared = true;
+    }
+
+    const double elapsedMs = nowMs - simAnchorMs;
+
+    while (simNextNoteIndex < simNotes.size()
+           && simNotes[simNextNoteIndex].timeMs <= elapsedMs) {
+        const auto& note = simNotes[simNextNoteIndex];
+        handleIncomingNote(note.note, simAnchorMs + note.timeMs);
+        ++simNextNoteIndex;
+    }
+}
+
 void MainComponent::recordHit(int note, double hitMs) {
     if (graph.isStopped())
         return;
 
-    graph.addHit(note, hitMs);
+    bool haveError = false;
+    double errorMs = 0.0;
+    const double beatMs = 60000.0 / drumkick::clampBpm(static_cast<double>(bpmSlider.getValue()));
+    const int beatsPerBar = juce::jmax(1, metro.beatsPerBar.load(std::memory_order_relaxed));
 
-    if (! metro.running.load(std::memory_order_relaxed))
-        return;
+    if (! activePatternHits.empty() && beatMs > 0.0) {
+        const double oldestEvent = hitMs - 2.0 * drumkick::patternMatchWindowMs;
 
-    const double beatRef = metro.lastBeatMs.load(std::memory_order_relaxed);
-    const double period = metro.beatPeriodMs.load(std::memory_order_relaxed);
-    const double latency = metro.outputLatencyMs.load(std::memory_order_relaxed);
+        for (size_t i = 0; i < liveUsedPatternEventTimes.size();) {
+            if (liveUsedPatternEventTimes[i] < oldestEvent) {
+                liveUsedPatternEventTimes.erase(liveUsedPatternEventTimes.begin()
+                                                + static_cast<std::ptrdiff_t>(i));
+                liveUsedPatternEvents.erase(liveUsedPatternEvents.begin()
+                                            + static_cast<std::ptrdiff_t>(i));
+            }
+            else {
+                ++i;
+            }
+        }
 
-    if (beatRef <= 0.0 || period <= 0.0)
-        return;
+        drumkick::PatternEventKey key;
+        double eventTimeMs = 0.0;
 
-    // Compare against the audible beat position, not the scheduled one; timing
-    // stats cover only the current metronome run (cleared on start/stop).
-    const double offset = drumkick::nearestBeatOffsetMs(hitMs, beatRef + latency, period);
-    const juce::SpinLock::ScopedLockType lock(timingLock);
-    timing.add(offset);
+        if (drumkick::findNearestPatternEvent(activePatternHits, note, hitMs, gridOriginMs,
+                                              beatMs, beatsPerBar, liveUsedPatternEvents, key,
+                                              errorMs, eventTimeMs)) {
+            liveUsedPatternEvents.push_back(key);
+            liveUsedPatternEventTimes.push_back(eventTimeMs);
+            haveError = true;
+        }
+    }
+    else if (metro.running.load(std::memory_order_relaxed)) {
+        const double beatRef = metro.lastBeatMs.load(std::memory_order_relaxed);
+        const double period = metro.beatPeriodMs.load(std::memory_order_relaxed);
+        const double latency = metro.outputLatencyMs.load(std::memory_order_relaxed);
+
+        if (beatRef > 0.0 && period > 0.0) {
+            errorMs = drumkick::nearestBeatOffsetMs(hitMs, beatRef + latency, period);
+            haveError = true;
+        }
+    }
+
+    graph.addHit(note, hitMs, haveError, errorMs);
+
+    if (haveError) {
+        const juce::SpinLock::ScopedLockType lock(timingLock);
+        timing.add(errorMs, juce::Time::getMillisecondCounterHiRes());
+    }
 }
 
 void MainComponent::refreshMidiInputs() {

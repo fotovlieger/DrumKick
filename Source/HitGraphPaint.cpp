@@ -106,9 +106,9 @@ namespace {
                 box.lines[0] = juce::String::formatted("min %+d  max %+d ms",
                                                        juce::roundToInt(barStats.minErrorMs),
                                                        juce::roundToInt(barStats.maxErrorMs));
-                box.lines[1] = juce::String::formatted("avg %+d  std %d ms",
+                box.lines[1] = juce::String::formatted("mean %+d  rms %d ms",
                                                        juce::roundToInt(barStats.meanErrorMs),
-                                                       juce::roundToInt(barStats.stdErrorMs));
+                                                       juce::roundToInt(barStats.rmsErrorMs));
             }
             else {
                 box.lines[0] = "min --  max -- ms";
@@ -253,6 +253,77 @@ namespace {
             drawBox(box, boxX, boxY);
         }
     }
+
+    juce::Colour timingSeverityColour(double errorMs) {
+        switch (drumkick::timingErrorClass(errorMs)) {
+            case drumkick::TimingErrorClass::Perfect:
+                return juce::Colour(0xff35d07f);
+            case drumkick::TimingErrorClass::Good:
+                return juce::Colour(0xffc6e84a);
+            case drumkick::TimingErrorClass::Ok:
+                return juce::Colour(0xffffc857);
+            case drumkick::TimingErrorClass::Bad:
+            case drumkick::TimingErrorClass::Missed:
+                return juce::Colour(0xffff4d4f);
+        }
+
+        return juce::Colour(0xffff4d4f);
+    }
+
+    void drawLiveTimingBars(juce::Graphics& g, const juce::Rectangle<float>& geometry,
+                            float cursorX, const drumkick::TimingSummary& stats) {
+        if (stats.count <= 0 || geometry.getWidth() <= 0.0f)
+            return;
+
+        const float scale = geometry.getWidth() / 800.0f;
+        const float meanClamped = static_cast<float>(juce::jlimit(-100.0, 100.0, stats.mean));
+        const float rmsClamped = static_cast<float>(juce::jlimit(0.0, 100.0, stats.rmsMs));
+        const float meanWidth = std::abs(meanClamped) * scale;
+        const float rmsWidth = rmsClamped * scale;
+        const float barHeight = 9.0f;
+        const float labelHeight = 22.0f;
+        const float rowGap = 9.0f;
+        const float top = geometry.getY() + 9.0f;
+        const float meanLabelY = top;
+        const float meanBarY = meanLabelY + labelHeight;
+        const float rmsLabelY = meanBarY + barHeight + rowGap;
+        const float rmsBarY = rmsLabelY + labelHeight;
+        const auto meanColour = timingSeverityColour(stats.mean);
+        const auto rmsColour = timingSeverityColour(stats.rmsMs);
+        const juce::Font font { juce::FontOptions(18.0f) };
+        const auto drawLabel = [&](const juce::String& text, float centreX, float y,
+                                   juce::Colour colour) {
+            const float textW = juce::GlyphArrangement::getStringWidth(font, text) + 12.0f;
+            const float left = juce::jlimit(geometry.getX() + 3.0f,
+                                            geometry.getRight() - textW - 3.0f,
+                                            centreX - textW * 0.5f);
+            g.setFont(font);
+            g.setColour(colour);
+            g.drawText(text, juce::roundToInt(left), juce::roundToInt(y),
+                       juce::jmax(1, juce::roundToInt(textW)), juce::roundToInt(labelHeight),
+                       juce::Justification::centred);
+        };
+
+        const bool meanLate = meanClamped > 0.0f;
+        const float meanBarX = meanLate ? cursorX - meanWidth : cursorX;
+        const float meanLabelX = meanLate ? cursorX - meanWidth * 0.5f
+                                          : cursorX + meanWidth * 0.5f;
+
+        drawLabel(juce::String::formatted("mean %+d ms", juce::roundToInt(stats.mean)),
+                  meanLabelX, meanLabelY, meanColour);
+        drawLabel(juce::String::formatted("RMS %d ms", juce::roundToInt(stats.rmsMs)),
+                  cursorX + rmsWidth * 0.5f, rmsLabelY, rmsColour);
+
+        if (meanWidth > 0.5f) {
+            g.setColour(meanColour);
+            g.fillRoundedRectangle(meanBarX, meanBarY, meanWidth, barHeight, 3.0f);
+        }
+
+        if (rmsWidth > 0.5f) {
+            g.setColour(rmsColour);
+            g.fillRoundedRectangle(cursorX, rmsBarY, rmsWidth, barHeight, 3.0f);
+        }
+    }
 }
 
 void HitGraph::paint(juce::Graphics& g) {
@@ -266,14 +337,14 @@ void HitGraph::paint(juce::Graphics& g) {
     const auto xForTime = [&](double t) {
         return drumkick::timeToX(t, viewEndMs, visibleMs, graphX, graphW);
     };
+    const bool isStopped = stopped.load(std::memory_order_relaxed);
 
     // Snapshot visible hits under the lock; draw from the copy after unlocking.
     // Scratch vectors are members to avoid per-frame allocations while running.
     visibleScratch.clear();
     lanesScratch.clear();
     std::vector<drumkick::MidiHit> allStatsHits;
-    const bool collectStats = stopped.load(std::memory_order_relaxed)
-                              && ! patternOverlayHits.empty();
+    const bool collectStats = isStopped && ! patternOverlayHits.empty();
     bool sessionHasHits = false;
     double lastHitTimeMs = -1.0;
     {
@@ -408,29 +479,31 @@ void HitGraph::paint(juce::Graphics& g) {
             }
         }
 
-        // Draw interval labels first so the hit dots remain visible on top.
-        for (const auto& hit : visibleScratch) {
-            const int row = rowForNote[static_cast<size_t>(hit.note)];
-            if (row < 0)
-                continue;
+        if (isStopped) {
+            // Draw interval labels first so the hit dots remain visible on top.
+            for (const auto& hit : visibleScratch) {
+                const int row = rowForNote[static_cast<size_t>(hit.note)];
+                if (row < 0)
+                    continue;
 
-            const float x = xForTime(hit.timeMs);
-            if (x < graphX - radius || x > graphX + graphW + radius)
-                continue;
+                const float x = xForTime(hit.timeMs);
+                if (x < graphX - radius || x > graphX + graphW + radius)
+                    continue;
 
-            const float y = laneCenterY(row);
+                const float y = laneCenterY(row);
 
-            double& lastTime = lastHitTimeScratch[static_cast<size_t>(row)];
-            float& lastX = lastHitXScratch[static_cast<size_t>(row)];
+                double& lastTime = lastHitTimeScratch[static_cast<size_t>(row)];
+                float& lastX = lastHitXScratch[static_cast<size_t>(row)];
 
-            if (lastTime >= 0.0 && hit.timeMs > lastTime
-                && lastX >= graphX + radius && x <= graphX + graphW - radius)
-                drawIntervalLabel(g, intervalFont, lastX, x, hit.timeMs - lastTime, y,
-                                  radius + 4.0f, juce::Colour(0xff9aa6ba),
-                                  juce::Colour(0xfff2f5fa), beatMsSafe, barsMode, graphX, graphW);
+                if (lastTime >= 0.0 && hit.timeMs > lastTime
+                    && lastX >= graphX + radius && x <= graphX + graphW - radius)
+                    drawIntervalLabel(g, intervalFont, lastX, x, hit.timeMs - lastTime, y,
+                                      radius + 4.0f, juce::Colour(0xff9aa6ba),
+                                      juce::Colour(0xfff2f5fa), beatMsSafe, barsMode, graphX, graphW);
 
-            lastTime = hit.timeMs;
-            lastX = x;
+                lastTime = hit.timeMs;
+                lastX = x;
+            }
         }
 
         for (const auto& hit : visibleScratch) {
@@ -443,11 +516,21 @@ void HitGraph::paint(juce::Graphics& g) {
                 continue;
 
             const float y = laneCenterY(row);
-            g.setColour(noteColour(hit.note));
-            g.fillEllipse(x - radius, y - radius, radius * 2.0f, radius * 2.0f);
+
+            if (! isStopped && hit.hasError) {
+                const float height = drumkick::timingErrorBarHeight(hit.errorMs, rowH);
+                const float direction = hit.errorMs < 0.0 ? 1.0f : -1.0f;
+                g.setColour(timingSeverityColour(hit.errorMs));
+                g.drawLine(x, y, x, y + direction * height, 3.0f);
+                g.fillEllipse(x - radius, y - radius, radius * 2.0f, radius * 2.0f);
+            }
+            else {
+                g.setColour(noteColour(hit.note));
+                g.fillEllipse(x - radius, y - radius, radius * 2.0f, radius * 2.0f);
+            }
         }
 
-        if (stopped.load(std::memory_order_relaxed) && sessionHasHits
+        if (isStopped && sessionHasHits
             && ! patternOverlayHits.empty() && beatMs > 0.0 && gridBeatsPerBar > 0) {
             constexpr double maxErrorMs = 100.0;
             const double stepMs = beatMs * 0.25;
@@ -569,8 +652,12 @@ void HitGraph::paint(juce::Graphics& g) {
                             gridBeatsPerBar, patternOverlayHits, rowForNote, allStatsHits,
                             lastHitTimeMs);
 
-    const double cursorTimeMs = stopped.load(std::memory_order_relaxed) ? gridOriginMs : liveEndMs;
+    const double cursorTimeMs = isStopped ? gridOriginMs : liveEndMs;
     const float cursorX = static_cast<float>(juce::roundToInt(xForTime(cursorTimeMs)));
+
+    if (! isStopped)
+        drawLiveTimingBars(g, geometry, cursorX, liveTimingStats);
+
     if (cursorX >= graphX && cursorX <= graphX + graphW) {
         g.setColour(juce::Colours::white);
         g.fillRect(cursorX, graphTop, 1.0f, axisY - graphTop);

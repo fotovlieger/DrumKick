@@ -22,6 +22,11 @@ MainComponent::MainComponent() {
     gridOriginMs = juce::Time::getMillisecondCounterHiRes();
     addAndMakeVisible(uiRoot);
 
+    const auto savedSession = settings.getValue("lastReadSessionFile", "");
+
+    if (savedSession.isNotEmpty())
+        lastReadSessionFile = juce::File(savedSession);
+
     const double savedBpm = juce::jlimit(40.0, 240.0, settings.getDoubleValue("bpm", 120.0));
     const int savedMeter = settings.getIntValue("meter", drumkick::beatsPerBar) == 3 ? 3 : drumkick::beatsPerBar;
     barsMode = settings.getBoolValue("bars", true);
@@ -172,6 +177,12 @@ MainComponent::MainComponent() {
     kitButton.setButtonText("Kit");
     kitButton.onClick = [this] { showKitEditor(true); };
     uiRoot.addAndMakeVisible(kitButton);
+
+    simButton.setButtonText("SIM");
+    simButton.setClickingTogglesState(true);
+    simButton.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff2e4a6b));
+    simButton.onClick = [this] { resetSimulation(); };
+    uiRoot.addAndMakeVisible(simButton);
 
     patternEditor.onDone = [this] { showPatternEditor(false); };
     patternEditor.onHitsChanged = [this] { updatePatternSteps(); };
@@ -337,8 +348,8 @@ void MainComponent::layoutUi() {
     // Reserve the hamburger first so it always stays at the far right.
     hamburgerButton.setBounds(top.removeFromRight(42).reduced(0, 9));
     top.removeFromRight(6);
-    // 680px covers brand + version + all fixed-width controls other than the slider.
-    const int sliderWidth = juce::jlimit(90, 272, top.getWidth() - 680);
+    // 730px covers brand + version + all fixed-width controls other than the slider.
+    const int sliderWidth = juce::jlimit(90, 272, top.getWidth() - 730);
 
     brandLogo.setBounds(top.removeFromLeft(28).withSizeKeepingCentre(28, 28));
     top.removeFromLeft(4);
@@ -366,6 +377,8 @@ void MainComponent::layoutUi() {
     patternButton.setBounds(top.removeFromLeft(68).reduced(0, 9));
     top.removeFromLeft(6);
     kitButton.setBounds(top.removeFromLeft(46).reduced(0, 9));
+    top.removeFromLeft(6);
+    simButton.setBounds(top.removeFromLeft(42).reduced(0, 9));
     top.removeFromLeft(6);
     exitButton.setBounds(top.removeFromRight(46).reduced(0, 9));
 
@@ -554,6 +567,9 @@ void MainComponent::loadSessionFile(const juce::File& file) {
     settings.saveIfNeeded();
 
     currentSessionFile = file;
+    lastReadSessionFile = file;
+    settings.setValue("lastReadSessionFile", file.getFullPathName());
+    settings.saveIfNeeded();
     loadedSessionFileName = file.getFileName();
     updateWindowTitle();
     updateFilesLabel();
@@ -603,11 +619,19 @@ void MainComponent::setMainControlsVisible(bool visible) {
     sessionButton.setVisible(visible);
     patternButton.setVisible(visible);
     kitButton.setVisible(visible);
+    simButton.setVisible(visible);
     exitButton.setVisible(visible);
     statusLabel.setVisible(visible);
     filesLabel.setVisible(visible);
     timingLabel.setVisible(visible);
     graph.setVisible(visible);
+}
+
+void MainComponent::resetLiveTiming() {
+    const juce::SpinLock::ScopedLockType lock(timingLock);
+    timing.reset();
+    liveUsedPatternEvents.clear();
+    liveUsedPatternEventTimes.clear();
 }
 
 void MainComponent::updatePatternSteps() {
@@ -624,6 +648,8 @@ void MainComponent::updatePatternSteps() {
                                                             });
                                     }),
                      activeHits.end());
+    activePatternHits = activeHits;
+    resetLiveTiming();
     const auto clicks = drumkick::buildPatternClicks(activeHits);
 
     for (size_t i = 0; i < clicks.words.size(); ++i)

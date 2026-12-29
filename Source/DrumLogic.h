@@ -134,10 +134,85 @@ namespace drumkick {
         double minErrorMs = 0.0;
         double maxErrorMs = 0.0;
         double meanErrorMs = 0.0;
-        double stdErrorMs = 0.0;
+        double rmsErrorMs = 0.0;
     };
 
     inline constexpr double patternMatchWindowMs = 100.0;
+
+    struct PatternEventKey {
+        long long loopIndex = 0;
+        int hitIndex = 0;
+
+        bool operator==(const PatternEventKey& other) const {
+            return loopIndex == other.loopIndex && hitIndex == other.hitIndex;
+        }
+    };
+
+    inline bool findNearestPatternEvent(
+        const std::vector<PatternHit>& patternHits, int note, double hitMs,
+        double originMs, double beatMs, int beatsPerBar,
+        const std::vector<PatternEventKey>& usedKeys,
+        PatternEventKey& bestKey, double& errorMsOut, double& eventTimeMsOut,
+        double maxErrorMs = patternMatchWindowMs) {
+        if (patternHits.empty() || beatMs <= 0.0 || beatsPerBar <= 0)
+            return false;
+
+        int maxStep = -1;
+
+        for (const auto& hit : patternHits)
+            if (hit.note >= 0 && hit.note < 128 && hit.step >= 0)
+                maxStep = std::max(maxStep, hit.step);
+
+        if (maxStep < 0)
+            return false;
+
+        const int stepsPerBar = std::max(1, beatsPerBar) * 4;
+        const int loopSteps = patternLoopSteps(maxStep, stepsPerBar);
+        const double stepMs = beatMs * 0.25;
+        const double loopMs = static_cast<double>(loopSteps) * stepMs;
+
+        if (loopMs <= 0.0)
+            return false;
+
+        const long long centerLoop = static_cast<long long>(
+            std::floor((hitMs - originMs) / loopMs));
+        bool found = false;
+        double bestAbs = maxErrorMs + 1.0;
+
+        for (long long loop = centerLoop - 1; loop <= centerLoop + 1; ++loop) {
+            if (loop < 0)
+                continue;
+
+            for (int i = 0; i < static_cast<int>(patternHits.size()); ++i) {
+                const auto& event = patternHits[static_cast<size_t>(i)];
+
+                if (event.note != note || event.note < 0 || event.note >= 128
+                    || event.step < 0)
+                    continue;
+
+                const PatternEventKey key { loop, i };
+
+                if (std::find(usedKeys.begin(), usedKeys.end(), key) != usedKeys.end())
+                    continue;
+
+                const double eventTime = originMs
+                                         + static_cast<double>(loop * loopSteps + event.step)
+                                               * stepMs;
+                const double errorMs = hitMs - eventTime;
+                const double absError = std::abs(errorMs);
+
+                if (absError <= maxErrorMs && absError < bestAbs) {
+                    bestAbs = absError;
+                    bestKey = key;
+                    errorMsOut = errorMs;
+                    eventTimeMsOut = eventTime;
+                    found = true;
+                }
+            }
+        }
+
+        return found;
+    }
 
     inline std::vector<BarPatternStats> computeBarPatternStats(
         const std::vector<MidiHit>& hits, const std::vector<PatternEvent>& events,
@@ -177,7 +252,7 @@ namespace drumkick {
             int missed = 0;
             int extra = 0;
             double mean = 0.0;
-            double m2 = 0.0;
+            double sumSquares = 0.0;
             double minError = 0.0;
             double maxError = 0.0;
 
@@ -194,7 +269,7 @@ namespace drumkick {
                 ++matched;
                 const double delta = errorMs - mean;
                 mean += delta / matched;
-                m2 += delta * (errorMs - mean);
+                sumSquares += errorMs * errorMs;
             }
         };
 
@@ -278,8 +353,9 @@ namespace drumkick {
             stats.minErrorMs = accumulator.minError;
             stats.maxErrorMs = accumulator.maxError;
             stats.meanErrorMs = accumulator.mean;
-            stats.stdErrorMs = accumulator.matched > 1
-                                   ? std::sqrt(accumulator.m2 / (accumulator.matched - 1))
+            stats.rmsErrorMs = accumulator.matched > 0
+                                   ? std::sqrt(accumulator.sumSquares
+                                               / static_cast<double>(accumulator.matched))
                                    : 0.0;
         }
 
@@ -290,7 +366,7 @@ namespace drumkick {
         const std::vector<BarPatternStats>& bars) {
         BarPatternStats total;
         double combinedMean = 0.0;
-        double combinedM2 = 0.0;
+        double combinedSumSquares = 0.0;
         int combinedCount = 0;
 
         for (const auto& stats : bars) {
@@ -309,33 +385,19 @@ namespace drumkick {
                 total.maxErrorMs = std::max(total.maxErrorMs, stats.maxErrorMs);
             }
 
-            const double barM2 = stats.matched > 1
-                                     ? stats.stdErrorMs * stats.stdErrorMs
-                                           * static_cast<double>(stats.matched - 1)
-                                     : 0.0;
             const double n = static_cast<double>(stats.matched);
-
-            if (combinedCount == 0) {
-                combinedMean = stats.meanErrorMs;
-                combinedM2 = barM2;
-                combinedCount = stats.matched;
-            }
-            else {
-                const double delta = stats.meanErrorMs - combinedMean;
-                const double newCount = static_cast<double>(combinedCount) + n;
-                combinedMean += delta * n / newCount;
-                combinedM2 += barM2
-                              + delta * delta
-                                    * static_cast<double>(combinedCount) * n / newCount;
-                combinedCount += stats.matched;
-            }
+            const double delta = stats.meanErrorMs - combinedMean;
+            const double newCount = static_cast<double>(combinedCount) + n;
+            combinedMean += delta * n / newCount;
+            combinedSumSquares += stats.rmsErrorMs * stats.rmsErrorMs * n;
+            combinedCount += stats.matched;
         }
 
         total.matched = combinedCount;
         total.meanErrorMs = combinedMean;
-        total.stdErrorMs = combinedCount > 1
-                               ? std::sqrt(combinedM2
-                                           / static_cast<double>(combinedCount - 1))
+        total.rmsErrorMs = combinedCount > 0
+                               ? std::sqrt(combinedSumSquares
+                                           / static_cast<double>(combinedCount))
                                : 0.0;
         return total;
     }
@@ -519,31 +581,83 @@ namespace drumkick {
         return buffer;
     }
 
-    struct TimingStats {
+    inline constexpr double liveTimingWindowMs = 5000.0;
+
+    struct TimingSummary {
         int count = 0;
         double mean = 0.0;
-        double m2 = 0.0;
+        double rmsMs = 0.0;
+        double last = 0.0;
+    };
+
+    struct TimingStats {
+        struct Sample {
+            double timeMs = 0.0;
+            double errorMs = 0.0;
+        };
+
+        std::vector<Sample> samples;
+        int count = 0;
+        double mean = 0.0;
+        double sumSquares = 0.0;
+        double rmsMs = 0.0;
         double last = 0.0;
 
         void reset() {
+            samples.clear();
             count = 0;
             mean = 0.0;
-            m2 = 0.0;
+            sumSquares = 0.0;
+            rmsMs = 0.0;
             last = 0.0;
         }
 
-        void add(double offsetMs) {
-            // Welford's online algorithm: numerically stable running mean and
-            // sum of squared deviations (m2) without storing all samples.
-            last = offsetMs;
-            ++count;
-            const double delta = offsetMs - mean;
-            mean += delta / count;
-            m2 += delta * (offsetMs - mean);
+        void recompute() {
+            count = static_cast<int>(samples.size());
+            sumSquares = 0.0;
+            double totalError = 0.0;
+
+            for (const auto& sample : samples) {
+                totalError += sample.errorMs;
+                sumSquares += sample.errorMs * sample.errorMs;
+            }
+
+            if (count > 0) {
+                mean = totalError / static_cast<double>(count);
+                rmsMs = std::sqrt(sumSquares / static_cast<double>(count));
+                last = samples.back().errorMs;
+            }
+            else {
+                mean = 0.0;
+                rmsMs = 0.0;
+                last = 0.0;
+            }
         }
 
-        double jitterMs() const {
-            return count > 1 ? std::sqrt(m2 / (count - 1)) : 0.0;
+        void add(double offsetMs, double timestampMs) {
+            samples.push_back({ timestampMs, offsetMs });
+            recompute();
+        }
+
+        void prune(double nowMs, double windowMs = liveTimingWindowMs) {
+            const double cutoff = nowMs - windowMs;
+            const auto oldSize = samples.size();
+            samples.erase(std::remove_if(samples.begin(), samples.end(),
+                                         [cutoff](const Sample& sample) {
+                                             return sample.timeMs < cutoff;
+                                         }),
+                          samples.end());
+
+            if (samples.size() != oldSize)
+                recompute();
+        }
+
+        double rmsErrorMs() const {
+            return rmsMs;
+        }
+
+        TimingSummary summary() const {
+            return { count, mean, rmsMs, last };
         }
     };
 

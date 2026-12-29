@@ -1,0 +1,18 @@
+diff --git a/modules/juce_gui_basics/filebrowser/juce_DirectoryContentsList.cpp b/modules/juce_gui_basics/filebrowser/juce_DirectoryContentsList.cpp
+index be25bb9..b1a5348 100644
+--- a/modules/juce_gui_basics/filebrowser/juce_DirectoryContentsList.cpp
++++ b/modules/juce_gui_basics/filebrowser/juce_DirectoryContentsList.cpp
+@@ -262,10 +262,11 @@ bool DirectoryContentsList::addFile (const File& file, const bool isDir,
+ 
+         std::sort (files.begin(), files.end(), [] (const FileInfo* a, const FileInfo* b)
+         {
+-           #if JUCE_WINDOWS
+             if (a->isDirectory != b->isDirectory)
+                 return a->isDirectory;
+-           #endif
++
++            if (! a->isDirectory && a->modificationTime != b->modificationTime)
++                return a->modificationTime > b->modificationTime;
+ 
+             return a->filename.compareNatural (b->filename) < 0;
+         });

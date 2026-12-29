@@ -86,9 +86,14 @@ private:
     void refreshMidiInputs();
     void timerCallback() override;
     void resetSettings();
+    bool useNativeFileChooser() const;
     juce::File getSessionsDirectory() const;
+    juce::File rememberedSessionDirectory() const;
+    void rememberSessionDirectoryOf(const juce::File& file);
     void saveSession();
-    void showLoadMenu();
+    void saveSessionToFile(const juce::File& file);
+    void chooseSaveAsSession();
+    void chooseLoadSessionFile();
     void loadSessionFile(const juce::File& file);
     void updateGraphGrid();
     void updateWindowTitle();
@@ -116,9 +121,10 @@ private:
     juce::TextButton resetButton;
     OptionsDialog optionsDialog { meterButton, axisButton, resetButton };
     juce::TextButton saveButton;
+    juce::TextButton saveAsButton;
     juce::TextButton loadButton;
     juce::TextButton clearButton;
-    SessionDialog sessionDialog { saveButton, loadButton, clearButton };
+    SessionDialog sessionDialog { saveButton, saveAsButton, loadButton, clearButton };
     juce::TextButton sessionButton;
     juce::TextButton patternButton;
     juce::TextButton kitButton;
@@ -139,6 +145,8 @@ private:
     std::vector<drumkick::KitDrum> kit;
     bool barsMode = true;
     juce::String loadedSessionFileName;
+    juce::File currentSessionFile;
+    std::unique_ptr<juce::FileChooser> sessionFileChooser;
 
     MetroState metro;
     std::atomic<bool> restartFlag { true };

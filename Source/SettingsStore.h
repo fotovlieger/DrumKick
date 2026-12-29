@@ -92,7 +92,7 @@ public:
 
         folder.createDirectory();
 
-        if (file.replaceWithText(juce::JSON::toString(juce::var(data.get()), true)))
+        if (file.replaceWithText(juce::JSON::toString(juce::var(data.get()), false)))
             dirty = false;
     }
 

@@ -18,6 +18,8 @@ FetchContent_Declare(
     GIT_SHALLOW TRUE
 )
 FetchContent_MakeAvailable(JUCE)
+include(cmake/patch_juce_file_sort.cmake)
+patch_juce_file_sort("${juce_SOURCE_DIR}")
 
 juce_add_gui_app(DrumKick
     PRODUCT_NAME "DrumKick"
@@ -41,7 +43,7 @@ target_compile_definitions(DrumKick PRIVATE
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:DrumKick,JUCE_PRODUCT_NAME>"
-    JUCE_APPLICATION_VERSION_STRING="0.1.69"
+    JUCE_APPLICATION_VERSION_STRING="0.1.74"
 )
 
 target_link_libraries(DrumKick PRIVATE

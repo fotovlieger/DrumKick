@@ -471,7 +471,7 @@ private:
         }
 
         root->setProperty("markers", markersArray);
-        return juce::JSON::toString(juce::var(root.get()), true);
+        return juce::JSON::toString(juce::var(root.get()), false);
     }
 
     bool loadPattern(const juce::String& json) {
@@ -700,6 +700,15 @@ private:
     }
 
     juce::File sessionsDirectory() const {
+        const auto saved = settings.getValue("sessionDirectory", "");
+
+        if (saved.isNotEmpty()) {
+            juce::File dir(saved);
+
+            if (dir.isDirectory())
+                return dir;
+        }
+
         return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
             .getChildFile("sessions");
     }
@@ -707,7 +716,7 @@ private:
     void chooseImportSessionFile() {
         clearPattern();
         const auto dir = sessionsDirectory();
-        fileChooser = std::make_unique<juce::FileChooser>("Import session", dir, "*.js",
+        fileChooser = std::make_unique<juce::FileChooser>("Import session", dir, "*.drumsess",
                                                           useNativeFileChooser(), false, this);
         juce::Component::SafePointer<PatternEditor> safeThis(this);
         fileChooser->launchAsync(juce::FileBrowserComponent::openMode
@@ -720,6 +729,11 @@ private:
 
                                      if (! file.existsAsFile())
                                          return;
+
+                                     const auto parent = file.getParentDirectory();
+                                     safeThis->settings.setValue("sessionDirectory",
+                                                                 parent.getFullPathName());
+                                     safeThis->settings.saveIfNeeded();
 
                                      if (! safeThis->importSession(file.loadFileAsString())) {
                                          juce::AlertWindow::showMessageBoxAsync(

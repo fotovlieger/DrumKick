@@ -314,7 +314,7 @@ juce::String KitEditor::serializeKitFile() const {
     }
 
     root->setProperty("drums", drumsArray);
-    return juce::JSON::toString(juce::var(root.get()), true);
+    return juce::JSON::toString(juce::var(root.get()), false);
 }
 
 bool KitEditor::loadKitFile(const juce::String& json) {

@@ -129,10 +129,16 @@ MainComponent::MainComponent() {
         saveSession();
     };
 
+    saveAsButton.setButtonText("Save As");
+    saveAsButton.onClick = [this] {
+        sessionDialog.close();
+        chooseSaveAsSession();
+    };
+
     loadButton.setButtonText("Load");
     loadButton.onClick = [this] {
         sessionDialog.close();
-        showLoadMenu();
+        chooseLoadSessionFile();
     };
 
     clearButton.setButtonText("Clear");
@@ -140,6 +146,7 @@ MainComponent::MainComponent() {
         sessionDialog.close();
         graph.clearSession();
         loadedSessionFileName.clear();
+        currentSessionFile = juce::File();
         updateWindowTitle();
         updateFilesLabel();
         uiRoot.repaint(beatArea);
@@ -402,24 +409,54 @@ void MainComponent::resetSettings() {
     graph.repaint();
 }
 
+bool MainComponent::useNativeFileChooser() const {
+   #if JUCE_ANDROID
+    return false;
+   #else
+    return true;
+   #endif
+}
+
 juce::File MainComponent::getSessionsDirectory() const {
     return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
         .getChildFile("sessions");
 }
 
-void MainComponent::saveSession() {
-    const auto dir = getSessionsDirectory();
+juce::File MainComponent::rememberedSessionDirectory() const {
+    const auto saved = settings.getValue("sessionDirectory", "");
 
-    if (! dir.createDirectory()) {
-        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
-                                               "Save failed",
-                                               "Could not create sessions folder.",
-                                               "OK", this);
+    if (saved.isNotEmpty()) {
+        juce::File dir(saved);
+
+        if (dir.isDirectory())
+            return dir;
+    }
+
+    auto dir = getSessionsDirectory();
+    dir.createDirectory();
+    return dir;
+}
+
+void MainComponent::rememberSessionDirectoryOf(const juce::File& file) {
+    const auto parent = file.getParentDirectory();
+
+    if (parent == juce::File())
+        return;
+
+    settings.setValue("sessionDirectory", parent.getFullPathName());
+    settings.saveIfNeeded();
+}
+
+void MainComponent::saveSession() {
+    if (currentSessionFile == juce::File()) {
+        chooseSaveAsSession();
         return;
     }
 
-    const auto name = juce::Time::getCurrentTime().formatted("%Y%m%d_%H%M%S") + ".js";
-    const auto file = dir.getChildFile(name);
+    saveSessionToFile(currentSessionFile);
+}
+
+void MainComponent::saveSessionToFile(const juce::File& file) {
     const auto json = graph.serializeSession(static_cast<double>(bpmSlider.getValue()),
                                              metro.beatsPerBar.load(std::memory_order_relaxed),
                                              barsMode);
@@ -427,54 +464,63 @@ void MainComponent::saveSession() {
     if (! file.replaceWithText(json)) {
         juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
                                                "Save failed",
-                                               "Could not write " + name,
+                                               "Could not write " + file.getFileName(),
                                                "OK", this);
         return;
     }
 
-    loadedSessionFileName = name;
+    currentSessionFile = file;
+    loadedSessionFileName = file.getFileName();
     updateWindowTitle();
     updateFilesLabel();
-    juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon,
-                                           "Session saved", name, "OK", this);
 }
 
-void MainComponent::showLoadMenu() {
-    const auto dir = getSessionsDirectory();
-    juce::Array<juce::File> files;
-    dir.findChildFiles(files, juce::File::findFiles, false, "*.js");
-
-    if (files.isEmpty()) {
-        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon,
-                                               "Load session",
-                                               "No saved sessions found.",
-                                               "OK", this);
-        return;
-    }
-
-    std::vector<juce::File> sorted;
-
-    for (const auto& file : files)
-        sorted.push_back(file);
-
-    std::sort(sorted.begin(), sorted.end(), [](const juce::File& a, const juce::File& b) {
-        return a.getFileName() > b.getFileName();
-    });
-
-    juce::PopupMenu menu;
-
-    for (size_t i = 0; i < sorted.size(); ++i)
-        menu.addItem(static_cast<int>(i) + 1, sorted[i].getFileName());
-
+void MainComponent::chooseSaveAsSession() {
+    const auto dir = rememberedSessionDirectory();
+    const auto name = juce::Time::getCurrentTime().formatted("%Y%m%d_%H%M%S") + ".drumsess";
+    sessionFileChooser = std::make_unique<juce::FileChooser>("Save session", dir.getChildFile(name),
+                                                             "*.drumsess", useNativeFileChooser(),
+                                                             false, this);
     juce::Component::SafePointer<MainComponent> safeThis(this);
-    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&sessionButton),
-                       [safeThis, sorted](int result) {
-                           if (safeThis == nullptr || result <= 0
-                               || result > static_cast<int>(sorted.size()))
-                               return;
+    sessionFileChooser->launchAsync(juce::FileBrowserComponent::saveMode
+                                        | juce::FileBrowserComponent::canSelectFiles
+                                        | juce::FileBrowserComponent::warnAboutOverwriting,
+                                    [safeThis](const juce::FileChooser& chooser) {
+                                        if (safeThis == nullptr)
+                                            return;
 
-                           safeThis->loadSessionFile(sorted[static_cast<size_t>(result - 1)]);
-                       });
+                                        auto file = chooser.getResult();
+
+                                        if (file == juce::File())
+                                            return;
+
+                                        if (file.getFileExtension().isEmpty())
+                                            file = file.withFileExtension(".drumsess");
+
+                                        safeThis->rememberSessionDirectoryOf(file);
+                                        safeThis->saveSessionToFile(file);
+                                    });
+}
+
+void MainComponent::chooseLoadSessionFile() {
+    const auto dir = rememberedSessionDirectory();
+    sessionFileChooser = std::make_unique<juce::FileChooser>("Load session", dir, "*.drumsess",
+                                                             useNativeFileChooser(), false, this);
+    juce::Component::SafePointer<MainComponent> safeThis(this);
+    sessionFileChooser->launchAsync(juce::FileBrowserComponent::openMode
+                                        | juce::FileBrowserComponent::canSelectFiles,
+                                    [safeThis](const juce::FileChooser& chooser) {
+                                        if (safeThis == nullptr)
+                                            return;
+
+                                        const auto file = chooser.getResult();
+
+                                        if (! file.existsAsFile())
+                                            return;
+
+                                        safeThis->rememberSessionDirectoryOf(file);
+                                        safeThis->loadSessionFile(file);
+                                    });
 }
 
 void MainComponent::loadSessionFile(const juce::File& file) {
@@ -507,6 +553,7 @@ void MainComponent::loadSessionFile(const juce::File& file) {
     settings.setValue("bars", barsMode);
     settings.saveIfNeeded();
 
+    currentSessionFile = file;
     loadedSessionFileName = file.getFileName();
     updateWindowTitle();
     updateFilesLabel();

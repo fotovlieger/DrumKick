@@ -264,9 +264,11 @@ private:
 
 class SessionDialog : public juce::Component {
 public:
-    SessionDialog(juce::TextButton& save, juce::TextButton& load, juce::TextButton& clear)
-        : saveButton(save), loadButton(load), clearButton(clear) {
+    SessionDialog(juce::TextButton& save, juce::TextButton& saveAs, juce::TextButton& load,
+                  juce::TextButton& clear)
+        : saveButton(save), saveAsButton(saveAs), loadButton(load), clearButton(clear) {
         addAndMakeVisible(saveButton);
+        addAndMakeVisible(saveAsButton);
         addAndMakeVisible(loadButton);
         addAndMakeVisible(clearButton);
         closeButton.setButtonText("Close");
@@ -305,7 +307,7 @@ public:
 
     void resized() override {
         const int panelWidth = juce::jmin(juce::jmax(240, getWidth() - 40), 360);
-        panel = getLocalBounds().withSizeKeepingCentre(panelWidth, 264);
+        panel = getLocalBounds().withSizeKeepingCentre(panelWidth, 320);
         auto area = panel.reduced(18);
         titleArea = area.removeFromTop(28);
         area.removeFromTop(8);
@@ -315,8 +317,9 @@ public:
             area.removeFromTop(8);
         };
 
-        place(saveButton);
         place(loadButton);
+        place(saveButton);
+        place(saveAsButton);
         place(clearButton);
         place(closeButton);
     }
@@ -328,6 +331,7 @@ public:
 
 private:
     juce::TextButton& saveButton;
+    juce::TextButton& saveAsButton;
     juce::TextButton& loadButton;
     juce::TextButton& clearButton;
     juce::TextButton closeButton;

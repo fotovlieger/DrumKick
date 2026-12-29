@@ -12,6 +12,7 @@ FetchContent_Declare(JUCE
 )
 FetchContent_Populate(JUCE)
 set(JUCE_DIR "${juce_SOURCE_DIR}")
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/patch_juce_file_sort.cmake")
 
 # Projucer-style standalone Android build: compiles JUCE module unity files directly,
 # avoiding the host juceaide step in JUCE's desktop CMake entry point.
@@ -40,6 +41,13 @@ foreach(module IN LISTS JUCE_MODULES)
     list(APPEND JUCE_MODULE_DEFS "JUCE_MODULE_AVAILABLE_${module}=1")
 endforeach()
 
+set(GENERATED_JUCE_DIR "${CMAKE_BINARY_DIR}/juce_patched")
+patch_juce_file_sort_android("${JUCE_DIR}"
+    "${GENERATED_JUCE_DIR}/juce_DirectoryContentsList.cpp"
+    "${GENERATED_JUCE_DIR}/juce_gui_basics_5.cpp")
+list(REMOVE_ITEM JUCE_SOURCES "${JUCE_DIR}/modules/juce_gui_basics/juce_gui_basics_5.cpp")
+list(APPEND JUCE_SOURCES "${GENERATED_JUCE_DIR}/juce_gui_basics_5.cpp")
+
 add_subdirectory("${JUCE_DIR}/modules/juce_audio_devices/native/oboe" oboe)
 
 add_library(cpufeatures STATIC "${ANDROID_NDK}/sources/android/cpufeatures/cpu-features.c")
@@ -60,7 +68,7 @@ add_library(juce_jni SHARED
     ${JUCE_SOURCES}
 )
 
-target_include_directories(juce_jni PRIVATE "${JUCE_DIR}/modules")
+target_include_directories(juce_jni PRIVATE "${JUCE_DIR}/modules" "${JUCE_DIR}/modules/juce_gui_basics")
 
 target_compile_definitions(juce_jni PRIVATE
     JUCE_ANDROID=1
@@ -69,7 +77,7 @@ target_compile_definitions(juce_jni PRIVATE
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_APPLICATION_NAME_STRING="DrumKick"
-    JUCE_APPLICATION_VERSION_STRING="0.1.69"
+    JUCE_APPLICATION_VERSION_STRING="0.1.74"
     JUCE_DISABLE_JUCE_VERSION_PRINTING=1
     ${JUCE_MODULE_DEFS}
 )

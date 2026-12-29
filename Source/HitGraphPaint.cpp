@@ -146,7 +146,8 @@ namespace {
         };
 
         struct RepetitionSummary {
-            long long barIndex = 0;
+            long long firstBar = 0;
+            long long lastBar = 0;
             drumkick::BarPatternStats stats;
             float barOverlayBottom = -1.0f;
         };
@@ -169,8 +170,7 @@ namespace {
                 const double repEndTime = repStartTime
                                           + static_cast<double>(loopBars) * barMs;
 
-                if (repStartTime + static_cast<double>(loopBars - 1) * barMs < leftTime
-                    || repEndTime > rightTime)
+                if (repEndTime <= leftTime || repEndTime > rightTime)
                     continue;
 
                 std::vector<drumkick::PatternEvent> repEvents;
@@ -195,7 +195,7 @@ namespace {
                 if (repStats.matched + repStats.missed + repStats.extra == 0)
                     continue;
 
-                summaries.push_back({ summaryBar, repStats, -1.0f });
+                summaries.push_back({ repFirstBar, repLastBar, repStats, -1.0f });
             }
         }
 
@@ -223,28 +223,31 @@ namespace {
             drawBox(box, boxX, boxY);
 
             for (auto& summary : summaries)
-                if (summary.barIndex == barStats.barIndex)
+                if (summary.lastBar == barStats.barIndex)
                     summary.barOverlayBottom = boxY + box.height;
         }
 
         for (const auto& summary : summaries) {
-            const double barStart = originMs + static_cast<double>(summary.barIndex) * barMs;
-            const double barEnd = barStart + barMs;
+            const double patternStart = originMs
+                                        + static_cast<double>(summary.firstBar) * barMs;
+            const double patternEnd = originMs
+                                      + static_cast<double>(summary.lastBar + 1) * barMs;
 
-            if (barStart < leftTime || barEnd > rightTime)
+            if (patternEnd < leftTime || patternEnd > rightTime)
                 continue;
 
-            const float barX1 = drumkick::timeToX(barStart, viewEndMs, visibleMs,
-                                                  geometry.getX(), geometry.getWidth());
-            const float barX2 = drumkick::timeToX(barEnd, viewEndMs, visibleMs,
-                                                  geometry.getX(), geometry.getWidth());
+            const double visiblePatternStart = juce::jmax(patternStart, leftTime);
+            const float patternX1 = drumkick::timeToX(visiblePatternStart, viewEndMs, visibleMs,
+                                                      geometry.getX(), geometry.getWidth());
+            const float patternX2 = drumkick::timeToX(patternEnd, viewEndMs, visibleMs,
+                                                      geometry.getX(), geometry.getWidth());
             const auto box = makeBox(summary.stats);
-            const float boxX = barX2 - box.width - margin;
+            const float boxX = patternX2 - box.width - margin;
             const float boxY = summary.barOverlayBottom >= 0.0f
                                    ? summary.barOverlayBottom + boxGap
                                    : geometry.getY() + margin;
 
-            if (boxX < barX1 + margin || boxY + box.height > geometry.getBottom())
+            if (boxX < patternX1 + margin || boxY + box.height > geometry.getBottom())
                 continue;
 
             drawBox(box, boxX, boxY);

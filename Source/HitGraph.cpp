@@ -43,7 +43,7 @@ juce::String HitGraph::serializeSession(double bpm, int meter, bool bars) const 
     }
 
     root->setProperty("markers", markersArray);
-    return juce::JSON::toString(juce::var(root.get()), true);
+    return juce::JSON::toString(juce::var(root.get()), false);
 }
 
 bool HitGraph::loadSession(const juce::String& json, double& bpmOut, int& meterOut, bool& barsOut) {

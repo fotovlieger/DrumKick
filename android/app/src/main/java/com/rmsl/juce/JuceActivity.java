@@ -81,9 +81,11 @@ public class JuceActivity   extends Activity
         Window window = getWindow();
         window.addFlags (WindowManager.LayoutParams.FLAG_FULLSCREEN);
 
+        View decorView = window.getDecorView();
+
         if (Build.VERSION.SDK_INT >= 30)
         {
-            WindowInsetsController controller = window.getInsetsController();
+            WindowInsetsController controller = decorView.getWindowInsetsController();
 
             if (controller != null)
             {
@@ -92,7 +94,6 @@ public class JuceActivity   extends Activity
             }
         }
 
-        View decorView = window.getDecorView();
         decorView.setSystemUiVisibility (
               View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
             | View.SYSTEM_UI_FLAG_FULLSCREEN

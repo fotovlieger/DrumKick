@@ -230,13 +230,16 @@ private:
             }
         }
 
-        // 16px of slack left of the graph makes step 0 easy to hit.
-        constexpr float startTolerance = 16.0f;
-        const bool nearGraphX = pos.x >= graphX - startTolerance && pos.x <= graphRight;
+        const double clickTimeMs = xToTimeMs(pos.x);
+        const double startToleranceMs = 16.0 / graphW * visibleMs;
+
+        if (clickTimeMs < -startToleranceMs)
+            return;
+
         const int row = laneIndexAtY(pos.y);
 
-        if (row >= 0 && nearGraphX) {
-            const int step = drumkick::patternStepAtTimeMs(xToTimeMs(pos.x), 0.0, gridBeatMs);
+        if (row >= 0 && pos.x <= graphRight) {
+            const int step = drumkick::patternStepAtTimeMs(clickTimeMs, 0.0, gridBeatMs);
             toggleHit(kit[static_cast<size_t>(row)].note, step);
             repaint();
             return;

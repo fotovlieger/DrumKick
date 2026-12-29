@@ -356,6 +356,33 @@ int main() {
         assert(buildPatternClicks({}).maxStep == -1);
     }
 
+    // Per-bar pattern comparison: timing errors, missed and extra notes.
+    {
+        const std::vector<MidiHit> hits {
+            { 36, 10.0 }, { 36, 490.0 }, { 40, 1200.0 }, { 36, 1980.0 }
+        };
+        const std::vector<PatternEvent> events {
+            { 36, 0.0 }, { 36, 500.0 }, { 38, 1000.0 },
+            { 36, 2000.0 }, { 36, 2500.0 }
+        };
+        const auto stats = computeBarPatternStats(hits, events, 0.0, 500.0, 4, 1980.0, 0, 1);
+        assert(stats.size() == 2);
+        assert(stats[0].barIndex == 0);
+        assert(stats[0].matched == 2);
+        assert(stats[0].missed == 1);
+        assert(stats[0].extra == 1);
+        assert(std::abs(stats[0].minErrorMs + 10.0) < 1e-9);
+        assert(std::abs(stats[0].maxErrorMs - 10.0) < 1e-9);
+        assert(std::abs(stats[0].meanErrorMs) < 1e-9);
+        assert(std::abs(stats[0].stdErrorMs - std::sqrt(200.0)) < 1e-6);
+        assert(stats[1].barIndex == 1);
+        assert(stats[1].matched == 1);
+        assert(stats[1].missed == 0);
+        assert(stats[1].extra == 0);
+        assert(std::abs(stats[1].meanErrorMs + 20.0) < 1e-9);
+        assert(stats[1].stdErrorMs == 0.0);
+    }
+
     // 16th-note step scheduler fires once per 16th and wraps across two measures.
     {
         StepScheduler steps;

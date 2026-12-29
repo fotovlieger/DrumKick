@@ -121,6 +121,171 @@ namespace drumkick {
         double timeMs = 0.0;
     };
 
+    struct PatternEvent {
+        int note = 0;
+        double timeMs = 0.0;
+    };
+
+    struct BarPatternStats {
+        long long barIndex = 0;
+        int matched = 0;
+        int missed = 0;
+        int extra = 0;
+        double minErrorMs = 0.0;
+        double maxErrorMs = 0.0;
+        double meanErrorMs = 0.0;
+        double stdErrorMs = 0.0;
+    };
+
+    inline constexpr double patternMatchWindowMs = 100.0;
+
+    inline std::vector<BarPatternStats> computeBarPatternStats(
+        const std::vector<MidiHit>& hits, const std::vector<PatternEvent>& events,
+        double originMs, double beatMs, int beatsPerBar, double lastNoteTimeMs,
+        long long firstBar, long long lastBar, double maxErrorMs = patternMatchWindowMs) {
+        std::vector<BarPatternStats> result;
+
+        if (hits.empty() || events.empty() || lastBar < firstBar
+            || beatMs <= 0.0 || beatsPerBar <= 0)
+            return result;
+
+        const double barMs = beatMs * static_cast<double>(beatsPerBar);
+        const size_t barCount = static_cast<size_t>(lastBar - firstBar + 1);
+        result.resize(barCount);
+
+        for (size_t i = 0; i < barCount; ++i)
+            result[i].barIndex = firstBar + static_cast<long long>(i);
+
+        std::array<std::vector<double>, 128> hitTimes;
+        std::array<std::vector<double>, 128> eventTimes;
+
+        for (const auto& hit : hits)
+            if (hit.note >= 0 && hit.note < 128)
+                hitTimes[static_cast<size_t>(hit.note)].push_back(hit.timeMs);
+
+        for (const auto& event : events)
+            if (event.note >= 0 && event.note < 128)
+                eventTimes[static_cast<size_t>(event.note)].push_back(event.timeMs);
+
+        for (size_t note = 0; note < 128; ++note) {
+            std::sort(hitTimes[note].begin(), hitTimes[note].end());
+            std::sort(eventTimes[note].begin(), eventTimes[note].end());
+        }
+
+        struct Accumulator {
+            int matched = 0;
+            int missed = 0;
+            int extra = 0;
+            double mean = 0.0;
+            double m2 = 0.0;
+            double minError = 0.0;
+            double maxError = 0.0;
+
+            void addError(double errorMs) {
+                if (matched == 0) {
+                    minError = errorMs;
+                    maxError = errorMs;
+                }
+                else {
+                    minError = std::min(minError, errorMs);
+                    maxError = std::max(maxError, errorMs);
+                }
+
+                ++matched;
+                const double delta = errorMs - mean;
+                mean += delta / matched;
+                m2 += delta * (errorMs - mean);
+            }
+        };
+
+        std::vector<Accumulator> accumulators(barCount);
+        const auto barOf = [&](double timeMs) {
+            return static_cast<long long>(std::floor((timeMs - originMs) / barMs));
+        };
+        const auto inRange = [&](long long bar) {
+            return bar >= firstBar && bar <= lastBar;
+        };
+
+        for (size_t note = 0; note < 128; ++note) {
+            const auto& hs = hitTimes[note];
+            const auto& es = eventTimes[note];
+            std::vector<char> used(es.size(), 0);
+
+            for (const double hitMs : hs) {
+                const auto lower = std::lower_bound(es.begin(), es.end(), hitMs);
+                const size_t right = static_cast<size_t>(lower - es.begin());
+                size_t best = es.size();
+                double bestDiff = maxErrorMs + 1.0;
+
+                for (size_t j = right; j < es.size() && es[j] <= hitMs + maxErrorMs; ++j) {
+                    const double diff = es[j] - hitMs;
+
+                    if (diff >= bestDiff)
+                        break;
+
+                    if (! used[j] && diff < bestDiff) {
+                        best = j;
+                        bestDiff = diff;
+                    }
+                }
+
+                for (size_t j = right; j-- > 0 && es[j] >= hitMs - maxErrorMs;) {
+                    if (used[j])
+                        continue;
+
+                    const double diff = hitMs - es[j];
+
+                    if (diff >= bestDiff)
+                        break;
+
+                    best = j;
+                    bestDiff = diff;
+                }
+
+                if (best < es.size()) {
+                    used[best] = 1;
+                    const long long bar = barOf(es[best]);
+
+                    if (inRange(bar))
+                        accumulators[static_cast<size_t>(bar - firstBar)].addError(
+                            hitMs - es[best]);
+                }
+                else {
+                    const long long bar = barOf(hitMs);
+
+                    if (inRange(bar))
+                        ++accumulators[static_cast<size_t>(bar - firstBar)].extra;
+                }
+            }
+
+            for (size_t j = 0; j < es.size(); ++j) {
+                if (used[j] || es[j] > lastNoteTimeMs)
+                    continue;
+
+                const long long bar = barOf(es[j]);
+
+                if (inRange(bar))
+                    ++accumulators[static_cast<size_t>(bar - firstBar)].missed;
+            }
+        }
+
+        for (size_t i = 0; i < barCount; ++i) {
+            const auto& accumulator = accumulators[i];
+            auto& stats = result[i];
+            stats.matched = accumulator.matched;
+            stats.missed = accumulator.missed;
+            stats.extra = accumulator.extra;
+            stats.minErrorMs = accumulator.minError;
+            stats.maxErrorMs = accumulator.maxError;
+            stats.meanErrorMs = accumulator.mean;
+            stats.stdErrorMs = accumulator.matched > 1
+                                   ? std::sqrt(accumulator.m2 / (accumulator.matched - 1))
+                                   : 0.0;
+        }
+
+        return result;
+    }
+
     inline constexpr int midiHitQueueCapacity = 4096;
 
     class MidiHitQueue {

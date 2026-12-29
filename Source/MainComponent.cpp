@@ -236,6 +236,9 @@ MainComponent::MainComponent() {
     // Push the initial grid before the first timer tick so the first paint
     // doesn't show bar numbers relative to a zero origin.
     updateGraphGrid();
+    patternEditor.loadPreviousPattern();
+    updatePatternSteps();
+    updateFilesLabel();
     graph.fitStoppedViewToContent();
     setSize(1100, 620);
     startTimerHz(60);

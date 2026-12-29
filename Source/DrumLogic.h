@@ -286,6 +286,60 @@ namespace drumkick {
         return result;
     }
 
+    inline BarPatternStats aggregateBarPatternStats(
+        const std::vector<BarPatternStats>& bars) {
+        BarPatternStats total;
+        double combinedMean = 0.0;
+        double combinedM2 = 0.0;
+        int combinedCount = 0;
+
+        for (const auto& stats : bars) {
+            total.missed += stats.missed;
+            total.extra += stats.extra;
+
+            if (stats.matched <= 0)
+                continue;
+
+            if (combinedCount == 0) {
+                total.minErrorMs = stats.minErrorMs;
+                total.maxErrorMs = stats.maxErrorMs;
+            }
+            else {
+                total.minErrorMs = std::min(total.minErrorMs, stats.minErrorMs);
+                total.maxErrorMs = std::max(total.maxErrorMs, stats.maxErrorMs);
+            }
+
+            const double barM2 = stats.matched > 1
+                                     ? stats.stdErrorMs * stats.stdErrorMs
+                                           * static_cast<double>(stats.matched - 1)
+                                     : 0.0;
+            const double n = static_cast<double>(stats.matched);
+
+            if (combinedCount == 0) {
+                combinedMean = stats.meanErrorMs;
+                combinedM2 = barM2;
+                combinedCount = stats.matched;
+            }
+            else {
+                const double delta = stats.meanErrorMs - combinedMean;
+                const double newCount = static_cast<double>(combinedCount) + n;
+                combinedMean += delta * n / newCount;
+                combinedM2 += barM2
+                              + delta * delta
+                                    * static_cast<double>(combinedCount) * n / newCount;
+                combinedCount += stats.matched;
+            }
+        }
+
+        total.matched = combinedCount;
+        total.meanErrorMs = combinedMean;
+        total.stdErrorMs = combinedCount > 1
+                               ? std::sqrt(combinedM2
+                                           / static_cast<double>(combinedCount - 1))
+                               : 0.0;
+        return total;
+    }
+
     inline constexpr int midiHitQueueCapacity = 4096;
 
     class MidiHitQueue {

@@ -381,6 +381,15 @@ int main() {
         assert(stats[1].extra == 0);
         assert(std::abs(stats[1].meanErrorMs + 20.0) < 1e-9);
         assert(stats[1].stdErrorMs == 0.0);
+
+        const auto total = aggregateBarPatternStats(stats);
+        assert(total.matched == 3);
+        assert(total.missed == 1);
+        assert(total.extra == 1);
+        assert(std::abs(total.minErrorMs + 20.0) < 1e-9);
+        assert(std::abs(total.maxErrorMs - 10.0) < 1e-9);
+        assert(std::abs(total.meanErrorMs + 20.0 / 3.0) < 1e-9);
+        assert(std::abs(total.stdErrorMs - std::sqrt(700.0 / 3.0)) < 1e-6);
     }
 
     // 16th-note step scheduler fires once per 16th and wraps across two measures.

@@ -15,6 +15,9 @@ class PatternEditor : public TimelineGraphComponent
 {
 public:
     explicit PatternEditor(SettingsStore& settingsToUse) : settings(settingsToUse) {
+        brandLogo.setInterceptsMouseClicks(false, false);
+        addAndMakeVisible(brandLogo);
+
         loadButton.setButtonText("Load");
         loadButton.onClick = [this] { chooseLoadFile(); };
         addAndMakeVisible(loadButton);
@@ -85,6 +88,27 @@ public:
         return hits;
     }
 
+    bool loadPreviousPattern() {
+        const auto saved = settings.getValue("lastPattern", "");
+
+        if (saved.isEmpty() || ! loadPattern(saved))
+            return false;
+
+        const auto savedFile = settings.getValue("lastPatternFile", "");
+
+        if (savedFile.isNotEmpty()) {
+            const juce::File file(savedFile);
+
+            if (file.existsAsFile())
+                currentFile = file;
+        }
+
+        dirty = settings.getBoolValue("lastPatternDirty", false)
+                || currentFile == juce::File();
+        repaint();
+        return true;
+    }
+
     juce::String getStatusName() const {
         const bool starred = dirty && (! hits.empty() || markers.count() > 0);
 
@@ -101,8 +125,11 @@ public:
         g.fillAll(juce::Colour(0xff15171c));
 
         g.setColour(juce::Colour(0xffe6eaf0));
+        g.setFont(juce::Font(juce::FontOptions(16.0f)).boldened());
+        g.drawText("DrumKick", 44, 12, 76, 48, juce::Justification::centredLeft);
+
         g.setFont(17.0f);
-        juce::String title = "Drum Pattern";
+        juce::String title = "Pattern";
 
         if (currentFile != juce::File())
             title += " - " + currentFile.getFileName();
@@ -110,8 +137,7 @@ public:
         if (dirty && (! hits.empty() || markers.count() > 0))
             title += " *";
 
-        g.drawText(title, 14, 10, juce::jmax(0, getWidth() - 400), 34,
-                   juce::Justification::centredLeft);
+        g.drawText(title, titleArea, juce::Justification::centred);
 
         const auto graphArea = getGraphArea();
         const auto geometry = getGeometry();
@@ -188,6 +214,10 @@ public:
 
     void resized() override {
         auto top = getLocalBounds().reduced(12).removeFromTop(48);
+        brandLogo.setBounds(top.removeFromLeft(28).withSizeKeepingCentre(28, 28));
+        top.removeFromLeft(4);
+        top.removeFromLeft(76);
+        top.removeFromLeft(12);
         doneButton.setBounds(top.removeFromRight(84).reduced(0, 8));
         top.removeFromRight(6);
         clearButton.setBounds(top.removeFromRight(64).reduced(0, 8));
@@ -199,6 +229,8 @@ public:
         loadButton.setBounds(top.removeFromRight(64).reduced(0, 8));
         top.removeFromRight(6);
         importSessionButton.setBounds(top.removeFromRight(116).reduced(0, 8));
+        top.removeFromRight(12);
+        titleArea = top;
     }
 
 private:
@@ -325,7 +357,15 @@ private:
 
     void markDirty() {
         dirty = true;
+        persistPreviousPattern();
         repaint();
+    }
+
+    void persistPreviousPattern() {
+        settings.setValue("lastPattern", serializePattern());
+        settings.setValue("lastPatternFile", currentFile.getFullPathName());
+        settings.setValue("lastPatternDirty", dirty);
+        settings.saveIfNeeded();
     }
 
     void openMarkerDialog(int index) {
@@ -559,6 +599,7 @@ private:
         hits = std::move(importedHits);
         currentFile = juce::File();
         dirty = true;
+        persistPreviousPattern();
         fitViewToPattern();
 
         if (onHitsChanged)
@@ -618,6 +659,7 @@ private:
 
         currentFile = file;
         dirty = false;
+        persistPreviousPattern();
         repaint();
     }
 
@@ -708,6 +750,7 @@ private:
 
                                      if (safeThis->loadPattern(file.loadFileAsString())) {
                                          safeThis->currentFile = file;
+                                         safeThis->persistPreviousPattern();
                                          safeThis->repaint();
                                      }
                                      else {
@@ -735,4 +778,6 @@ private:
     juce::TextButton clearButton;
     juce::TextButton importSessionButton;
     juce::TextButton doneButton;
+    BrandLogo brandLogo;
+    juce::Rectangle<int> titleArea;
 };

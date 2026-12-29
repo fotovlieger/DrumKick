@@ -12,8 +12,8 @@ namespace {
                              double viewEndMs, double visibleMs, double originMs, double beatMs,
                              int beatsPerBar, const std::vector<drumkick::PatternHit>& patternHits,
                              const std::array<int, 128>& rowForNote,
-                             const std::vector<drumkick::MidiHit>& hits, double lastHitTimeMs) {
-        if (patternHits.empty() || hits.empty() || beatMs <= 0.0 || beatsPerBar <= 0)
+                             const std::vector<drumkick::MidiHit>& allHits, double lastHitTimeMs) {
+        if (patternHits.empty() || allHits.empty() || beatMs <= 0.0 || beatsPerBar <= 0)
             return;
 
         const double barMs = beatMs * static_cast<double>(beatsPerBar);
@@ -38,11 +38,10 @@ namespace {
 
         const int stepsPerBar = juce::jmax(1, beatsPerBar) * 4;
         const int loopSteps = drumkick::patternLoopSteps(maxStep, stepsPerBar);
+        const int loopBars = juce::jmax(1, loopSteps / stepsPerBar);
         const double stepMs = beatMs * 0.25;
-        std::vector<drumkick::PatternEvent> events;
-
-        for (long long bar = juce::jmax(0LL, firstVisibleBar - 1);
-             bar <= lastVisibleBar + 1; ++bar) {
+        const auto appendEventsForBar = [&](long long bar,
+                                            std::vector<drumkick::PatternEvent>& events) {
             const long long barStepStart = bar * stepsPerBar;
             const long long loopStepStart = (barStepStart / loopSteps) * loopSteps;
             const long long inLoopStart = barStepStart - loopStepStart;
@@ -61,19 +60,144 @@ namespace {
                                       + static_cast<double>(barStepStart + relStep) * stepMs;
                 events.push_back({ hit.note, timeMs });
             }
-        }
+        };
 
-        if (events.empty())
+        std::vector<drumkick::PatternEvent> visibleEvents;
+
+        for (long long bar = juce::jmax(0LL, firstVisibleBar - 1);
+             bar <= lastVisibleBar + 1; ++bar)
+            appendEventsForBar(bar, visibleEvents);
+
+        if (visibleEvents.empty())
+            return;
+
+        std::vector<drumkick::MidiHit> hits;
+        hits.reserve(allHits.size());
+
+        for (const auto& hit : allHits)
+            if (hit.note >= 0 && hit.note < 128
+                && rowForNote[static_cast<size_t>(hit.note)] >= 0)
+                hits.push_back(hit);
+
+        if (hits.empty())
             return;
 
         const auto stats = drumkick::computeBarPatternStats(
-            hits, events, originMs, beatMs, beatsPerBar, lastHitTimeMs,
+            hits, visibleEvents, originMs, beatMs, beatsPerBar, lastHitTimeMs,
             firstVisibleBar, lastVisibleBar);
 
-        const juce::Font font { juce::FontOptions(12.0f) };
-        constexpr float lineHeight = 15.0f;
-        constexpr float padding = 7.0f;
+        const juce::Font font { juce::FontOptions(15.5f) };
+        constexpr float lineHeight = 19.0f;
+        constexpr float padding = 8.0f;
         constexpr float margin = 6.0f;
+        constexpr float boxGap = 4.0f;
+
+        struct StatsBox {
+            std::array<juce::String, 3> lines;
+            float width = 0.0f;
+            float height = 0.0f;
+            float textWidth = 0.0f;
+        };
+
+        const auto makeBox = [&](const drumkick::BarPatternStats& barStats) {
+            StatsBox box;
+
+            if (barStats.matched > 0) {
+                box.lines[0] = juce::String::formatted("min %+d  max %+d ms",
+                                                       juce::roundToInt(barStats.minErrorMs),
+                                                       juce::roundToInt(barStats.maxErrorMs));
+                box.lines[1] = juce::String::formatted("avg %+d  std %d ms",
+                                                       juce::roundToInt(barStats.meanErrorMs),
+                                                       juce::roundToInt(barStats.stdErrorMs));
+            }
+            else {
+                box.lines[0] = "min --  max -- ms";
+                box.lines[1] = "avg --  std -- ms";
+            }
+
+            box.lines[2] = juce::String::formatted("missed %d  extra %d",
+                                                   barStats.missed, barStats.extra);
+            box.textWidth = juce::jmax(
+                juce::GlyphArrangement::getStringWidth(font, box.lines[0]),
+                juce::jmax(juce::GlyphArrangement::getStringWidth(font, box.lines[1]),
+                           juce::GlyphArrangement::getStringWidth(font, box.lines[2])));
+            box.width = box.textWidth + 2.0f * padding;
+            box.height = 3.0f * lineHeight + 2.0f * padding;
+            return box;
+        };
+
+        const auto drawBox = [&](const StatsBox& box, float boxX, float boxY) {
+            const juce::Rectangle<float> frame(boxX, boxY, box.width, box.height);
+            g.setColour(juce::Colour(0xb015171c));
+            g.fillRoundedRectangle(frame, 5.0f);
+            g.setColour(juce::Colour(0xa05f6b82));
+            g.drawRoundedRectangle(frame, 5.0f, 1.0f);
+
+            g.setFont(font);
+            g.setColour(juce::Colour(0xffe6eaf0));
+            const int textX = juce::roundToInt(boxX + padding);
+            const int textY = juce::roundToInt(boxY + padding);
+            const int textW = juce::jmax(1, juce::roundToInt(box.textWidth) + 1);
+            const int lineH = juce::roundToInt(lineHeight);
+
+            for (size_t i = 0; i < box.lines.size(); ++i)
+                g.drawText(box.lines[i], textX, textY + static_cast<int>(i) * lineH,
+                           textW, lineH, juce::Justification::centredLeft);
+        };
+
+        struct RepetitionSummary {
+            long long barIndex = 0;
+            drumkick::BarPatternStats stats;
+            float barOverlayBottom = -1.0f;
+        };
+
+        std::vector<RepetitionSummary> summaries;
+        const long long firstRep = firstVisibleBar / loopBars;
+        const long long lastRep = lastVisibleBar / loopBars;
+
+        if (lastRep - firstRep <= 500) {
+            for (long long rep = firstRep; rep <= lastRep; ++rep) {
+                const long long summaryBar = (rep + 1) * loopBars - 1;
+
+                if (summaryBar < firstVisibleBar || summaryBar > lastVisibleBar)
+                    continue;
+
+                const long long repFirstBar = rep * loopBars;
+                const long long repLastBar = (rep + 1) * loopBars - 1;
+                const double repStartTime = originMs
+                                            + static_cast<double>(repFirstBar) * barMs;
+                const double repEndTime = repStartTime
+                                          + static_cast<double>(loopBars) * barMs;
+
+                if (repStartTime + static_cast<double>(loopBars - 1) * barMs < leftTime
+                    || repEndTime > rightTime)
+                    continue;
+
+                std::vector<drumkick::PatternEvent> repEvents;
+
+                for (long long bar = repFirstBar; bar <= repLastBar; ++bar)
+                    appendEventsForBar(bar, repEvents);
+
+                if (repEvents.empty())
+                    continue;
+
+                std::vector<drumkick::MidiHit> repHits;
+
+                for (const auto& hit : hits)
+                    if (hit.timeMs >= repStartTime && hit.timeMs < repEndTime)
+                        repHits.push_back(hit);
+
+                const auto repBars = drumkick::computeBarPatternStats(
+                    repHits, repEvents, originMs, beatMs, beatsPerBar, lastHitTimeMs,
+                    repFirstBar, repLastBar);
+                const auto repStats = drumkick::aggregateBarPatternStats(repBars);
+
+                if (repStats.matched + repStats.missed + repStats.extra == 0)
+                    continue;
+
+                summaries.push_back({ summaryBar, repStats, -1.0f });
+            }
+        }
 
         for (const auto& barStats : stats) {
             if (barStats.matched + barStats.missed + barStats.extra == 0)
@@ -89,48 +213,41 @@ namespace {
                                                   geometry.getX(), geometry.getWidth());
             const float barX2 = drumkick::timeToX(barEnd, viewEndMs, visibleMs,
                                                   geometry.getX(), geometry.getWidth());
-            const juce::String firstLine = barStats.matched > 0
-                ? juce::String::formatted("min %+d  max %+d ms",
-                                          juce::roundToInt(barStats.minErrorMs),
-                                          juce::roundToInt(barStats.maxErrorMs))
-                : juce::String("min --  max -- ms");
-            const juce::String secondLine = barStats.matched > 0
-                ? juce::String::formatted("avg %+d  std %d ms",
-                                          juce::roundToInt(barStats.meanErrorMs),
-                                          juce::roundToInt(barStats.stdErrorMs))
-                : juce::String("avg --  std -- ms");
-            const juce::String thirdLine = juce::String::formatted(
-                "missed %d  extra %d", barStats.missed, barStats.extra);
-            const float textWidth = juce::jmax(
-                juce::GlyphArrangement::getStringWidth(font, firstLine),
-                juce::jmax(juce::GlyphArrangement::getStringWidth(font, secondLine),
-                           juce::GlyphArrangement::getStringWidth(font, thirdLine)));
-            const float boxWidth = textWidth + 2.0f * padding;
-            const float boxHeight = 3.0f * lineHeight + 2.0f * padding;
-            const float boxX = barX2 - boxWidth - margin;
+            const auto box = makeBox(barStats);
+            const float boxX = barX2 - box.width - margin;
             const float boxY = geometry.getY() + margin;
 
-            if (boxX < barX1 + margin || boxY + boxHeight > geometry.getBottom())
+            if (boxX < barX1 + margin || boxY + box.height > geometry.getBottom())
                 continue;
 
-            const juce::Rectangle<float> box(boxX, boxY, boxWidth, boxHeight);
-            g.setColour(juce::Colour(0xb015171c));
-            g.fillRoundedRectangle(box, 5.0f);
-            g.setColour(juce::Colour(0xa05f6b82));
-            g.drawRoundedRectangle(box, 5.0f, 1.0f);
+            drawBox(box, boxX, boxY);
 
-            g.setFont(font);
-            g.setColour(juce::Colour(0xffe6eaf0));
-            const int textX = juce::roundToInt(boxX + padding);
-            const int textY = juce::roundToInt(boxY + padding);
-            const int textW = juce::jmax(1, juce::roundToInt(textWidth) + 1);
-            const int lineH = juce::roundToInt(lineHeight);
-            g.drawText(firstLine, textX, textY, textW, lineH,
-                       juce::Justification::centredLeft);
-            g.drawText(secondLine, textX, textY + lineH, textW, lineH,
-                       juce::Justification::centredLeft);
-            g.drawText(thirdLine, textX, textY + 2 * lineH, textW, lineH,
-                       juce::Justification::centredLeft);
+            for (auto& summary : summaries)
+                if (summary.barIndex == barStats.barIndex)
+                    summary.barOverlayBottom = boxY + box.height;
+        }
+
+        for (const auto& summary : summaries) {
+            const double barStart = originMs + static_cast<double>(summary.barIndex) * barMs;
+            const double barEnd = barStart + barMs;
+
+            if (barStart < leftTime || barEnd > rightTime)
+                continue;
+
+            const float barX1 = drumkick::timeToX(barStart, viewEndMs, visibleMs,
+                                                  geometry.getX(), geometry.getWidth());
+            const float barX2 = drumkick::timeToX(barEnd, viewEndMs, visibleMs,
+                                                  geometry.getX(), geometry.getWidth());
+            const auto box = makeBox(summary.stats);
+            const float boxX = barX2 - box.width - margin;
+            const float boxY = summary.barOverlayBottom >= 0.0f
+                                   ? summary.barOverlayBottom + boxGap
+                                   : geometry.getY() + margin;
+
+            if (boxX < barX1 + margin || boxY + box.height > geometry.getBottom())
+                continue;
+
+            drawBox(box, boxX, boxY);
         }
     }
 }
@@ -151,6 +268,9 @@ void HitGraph::paint(juce::Graphics& g) {
     // Scratch vectors are members to avoid per-frame allocations while running.
     visibleScratch.clear();
     lanesScratch.clear();
+    std::vector<drumkick::MidiHit> allStatsHits;
+    const bool collectStats = stopped.load(std::memory_order_relaxed)
+                              && ! patternOverlayHits.empty();
     bool sessionHasHits = false;
     double lastHitTimeMs = -1.0;
     {
@@ -158,11 +278,17 @@ void HitGraph::paint(juce::Graphics& g) {
         lanesScratch = drumkick::enabledKit(kit);
         sessionHasHits = ! hits.empty();
 
+        if (collectStats)
+            allStatsHits.reserve(hits.size());
+
         const double minTime = viewEndMs - visibleMs - drumkick::patternMatchWindowMs;
         const double maxTime = viewEndMs + drumkick::patternMatchWindowMs;
 
         for (const auto& hit : hits) {
             lastHitTimeMs = juce::jmax(lastHitTimeMs, hit.timeMs);
+
+            if (collectStats)
+                allStatsHits.push_back({ hit.note, hit.timeMs });
 
             if (hit.timeMs >= minTime && hit.timeMs <= maxTime)
                 visibleScratch.push_back(hit);
@@ -435,20 +561,10 @@ void HitGraph::paint(juce::Graphics& g) {
         }
     }
 
-    if (stopped.load(std::memory_order_relaxed) && sessionHasHits
-        && ! patternOverlayHits.empty() && beatMs > 0.0 && gridBeatsPerBar > 0) {
-        std::vector<drumkick::MidiHit> statsHits;
-        statsHits.reserve(visibleScratch.size());
-
-        for (const auto& hit : visibleScratch)
-            if (hit.note >= 0 && hit.note < 128
-                && rowForNote[static_cast<size_t>(hit.note)] >= 0)
-                statsHits.push_back({ hit.note, hit.timeMs });
-
+    if (collectStats && sessionHasHits && beatMs > 0.0 && gridBeatsPerBar > 0)
         drawPatternBarStats(g, geometry, viewEndMs, visibleMs, gridOriginMs, beatMs,
-                            gridBeatsPerBar, patternOverlayHits, rowForNote, statsHits,
+                            gridBeatsPerBar, patternOverlayHits, rowForNote, allStatsHits,
                             lastHitTimeMs);
-    }
 
     const double cursorTimeMs = stopped.load(std::memory_order_relaxed) ? gridOriginMs : liveEndMs;
     const float cursorX = static_cast<float>(juce::roundToInt(xForTime(cursorTimeMs)));

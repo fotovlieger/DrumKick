@@ -88,11 +88,13 @@ int main() {
     assert(std::abs(clampViewEndMs(150000.0, 5000.0, 200000.0, 140000.0) - 150000.0) < 1e-9);
     assert(std::abs(clampViewEndMs(0.0, 5000.0, 10000.0, 20000.0) - 10000.0) < 1e-9);
 
-    // Marker snapping to the nearest 1/16 within the click tolerance.
-    assert(std::abs(snapToSixteenthMs(1100.0, 1000.0, 500.0, 30.0) - 1125.0) < 1e-9);
-    assert(std::abs(snapToSixteenthMs(1120.0, 1000.0, 500.0, 10.0) - 1125.0) < 1e-9);
-    assert(std::abs(snapToSixteenthMs(1150.0, 1000.0, 500.0, 10.0) - 1150.0) < 1e-9);
-    assert(std::abs(snapToSixteenthMs(1000.0, 1000.0, 500.0, 0.0) - 1000.0) < 1e-9);
+    // Marker snapping to the nearest grid line within the click tolerance.
+    assert(std::abs(snapToGridMs(1100.0, 1000.0, 500.0, 4, 30.0) - 1125.0) < 1e-9);
+    assert(std::abs(snapToGridMs(1120.0, 1000.0, 500.0, 4, 10.0) - 1125.0) < 1e-9);
+    assert(std::abs(snapToGridMs(1150.0, 1000.0, 500.0, 4, 10.0) - 1150.0) < 1e-9);
+    assert(std::abs(snapToGridMs(1000.0, 1000.0, 500.0, 4, 0.0) - 1000.0) < 1e-9);
+    assert(std::abs(snapToGridMs(1160.0, 1000.0, 500.0, 3, 30.0) - 3500.0 / 3.0) < 1e-9);
+    assert(std::abs(snapToGridMs(1100.0, 1000.0, 500.0, 3, 30.0) - 1100.0) < 1e-9);
 
     assert(niceTickMs(5000.0) == 1000.0);
     assert(niceTickMs(120000.0) == 15000.0);
@@ -155,20 +157,30 @@ int main() {
                 assert(fired == -1);
         }
     }
-    // Pattern step <-> time mapping.
-    assert(patternStepsPerBar == 16);
+    // Pattern step <-> time mapping on a 1/48 grid (12 steps per beat).
+    assert(patternStepsPerBeat == 12);
+    assert(patternStepsPerBar == 48);
     assert(patternLoopDurationMs({}, 500.0, 4) == 0.0);
     assert(std::abs(patternLoopDurationMs({ { 36, 0 } }, 500.0, 4) - 2000.0) < 1e-9);
-    assert(std::abs(patternLoopDurationMs({ { 36, 16 } }, 500.0, 4) - 4000.0) < 1e-9);
-    assert(std::abs(patternStepToTimeMs(4, 0.0, 500.0) - 500.0) < 1e-9);
-    assert(patternStepAtTimeMs(500.0, 0.0, 500.0) == 4);
+    assert(std::abs(patternLoopDurationMs({ { 36, 48 } }, 500.0, 4) - 4000.0) < 1e-9);
+    assert(std::abs(patternStepToTimeMs(12, 0.0, 500.0) - 500.0) < 1e-9);
+    assert(std::abs(patternStepToTimeMs(3, 0.0, 500.0) - 125.0) < 1e-9);
+    assert(std::abs(patternStepToTimeMs(4, 0.0, 500.0) - 500.0 / 3.0) < 1e-9);
+    assert(patternStepAtTimeMs(500.0, 0.0, 500.0) == 12);
     assert(patternStepAtTimeMs(0.0, 0.0, 500.0) == 0);
     assert(patternStepAtTimeMs(-100.0, 0.0, 500.0) == 0);
-    assert(patternStepAtTimeMs(99999.0, 0.0, 500.0) == 800);
+    assert(patternStepAtTimeMs(99999.0, 0.0, 500.0) == 2400);
+    assert(patternSnapStep(1, 3) == 0);
+    assert(patternSnapStep(2, 3) == 3);
+    assert(patternSnapStep(4, 3) == 3);
+    assert(patternSnapStep(1, 4) == 0);
+    assert(patternSnapStep(2, 4) == 4);
+    assert(patternSnapStep(5, 4) == 4);
+    assert(patternSnapStep(6, 4) == 8);
 
     // Live pattern matching: nearest unused event within +/-100ms.
     {
-        const std::vector<PatternHit> pattern { { 36, 0 }, { 36, 4 } };
+        const std::vector<PatternHit> pattern { { 36, 0 }, { 36, 12 } };
         std::vector<PatternEventKey> used;
         PatternEventKey key;
         double errorMs = 0.0;
@@ -386,7 +398,7 @@ int main() {
         assert(patternLoopSteps(31, 16) == 32);
         assert(patternLoopSteps(15, 16) == 16);
         assert(patternLoopSteps(31, 12) == 36);
-        assert(patternLoopSteps(-1, 16) == patternStepsPerBar);
+        assert(patternLoopSteps(-1, 48) == patternStepsPerBar);
         assert(patternLoopSteps(-1, 12) == 12);
         assert(buildPatternClicks({}).maxStep == -1);
     }
@@ -427,21 +439,21 @@ int main() {
         assert(std::abs(total.rmsErrorMs - std::sqrt(200.0)) < 1e-6);
     }
 
-    // 16th-note step scheduler fires once per 16th and wraps across two measures.
+    // 1/48 step scheduler fires once per 1/48 and wraps across the loop.
     {
         StepScheduler steps;
-        steps.sampleRate = 400.0;
+        steps.sampleRate = 1200.0;
         steps.reset();
         int fired = 0;
-        for (int sample = 0; sample < 1650; ++sample) {
-            const int step = steps.advance(120.0, 32);
+        for (int sample = 0; sample < 2450; ++sample) {
+            const int step = steps.advance(120.0, 48);
             if (step >= 0) {
-                assert(step == fired % 32);
+                assert(step == fired % 48);
                 assert(sample % 50 == 0);
                 ++fired;
             }
         }
-        assert(fired == 33);
+        assert(fired == 49);
     }
 
     std::cout << "DrumKick logic tests passed\n";

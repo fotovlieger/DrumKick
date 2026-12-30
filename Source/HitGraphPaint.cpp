@@ -36,10 +36,10 @@ namespace {
         if (maxStep < 0)
             return;
 
-        const int stepsPerBar = juce::jmax(1, beatsPerBar) * 4;
+        const int stepsPerBar = juce::jmax(1, beatsPerBar) * drumkick::patternStepsPerBeat;
         const int loopSteps = drumkick::patternLoopSteps(maxStep, stepsPerBar);
         const int loopBars = juce::jmax(1, loopSteps / stepsPerBar);
-        const double stepMs = beatMs * 0.25;
+        const double stepMs = beatMs / static_cast<double>(drumkick::patternStepsPerBeat);
         const auto appendEventsForBar = [&](long long bar,
                                             std::vector<drumkick::PatternEvent>& events) {
             const long long barStepStart = bar * stepsPerBar;
@@ -435,7 +435,7 @@ void HitGraph::paint(juce::Graphics& g) {
             // The pattern repeats every loopSteps; tile it across the visible
             // window as X marks. The 4000-repetition cap keeps zoomed-far-out
             // views (tiny loopMs) from turning into a huge nested loop.
-            const double stepMs = beatMs * 0.25;
+            const double stepMs = beatMs / static_cast<double>(drumkick::patternStepsPerBeat);
             const double loopMs = drumkick::patternLoopDurationMs(patternOverlayHits, beatMs,
                                                                  gridBeatsPerBar);
 
@@ -533,7 +533,7 @@ void HitGraph::paint(juce::Graphics& g) {
         if (isStopped && sessionHasHits
             && ! patternOverlayHits.empty() && beatMs > 0.0 && gridBeatsPerBar > 0) {
             constexpr double maxErrorMs = 100.0;
-            const double stepMs = beatMs * 0.25;
+            const double stepMs = beatMs / static_cast<double>(drumkick::patternStepsPerBeat);
             const double loopMs = drumkick::patternLoopDurationMs(patternOverlayHits, beatMs,
                                                                    gridBeatsPerBar);
 
@@ -744,8 +744,8 @@ void HitGraph::handleGraphTap(const juce::Point<float>& pos) {
     // time snapped to the nearest 1/16 (only if within ~8px of the snap point).
     const double clickTimeMs = xToTimeMs(pos.x);
     const double snapOffsetMs = 8.0 / graphW * visibleMs;
-    const double snappedTimeMs = drumkick::snapToSixteenthMs(clickTimeMs, gridOriginMs, beatMs,
-                                                             snapOffsetMs);
+    const double snappedTimeMs = drumkick::snapToGridMs(clickTimeMs, gridOriginMs, beatMs, 4,
+                                                        snapOffsetMs);
     if (stopped.load(std::memory_order_relaxed)) {
         markers.add(foundNote ? bestTime : snappedTimeMs);
         repaint();

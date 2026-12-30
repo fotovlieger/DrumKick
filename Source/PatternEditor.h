@@ -34,6 +34,12 @@ public:
         clearButton.onClick = [this] { clearPattern(); };
         addAndMakeVisible(clearButton);
 
+        tripletButton.setButtonText("Triplet");
+        tripletButton.setClickingTogglesState(true);
+        tripletButton.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff2e4a6b));
+        tripletButton.onClick = [this] { repaint(); };
+        addAndMakeVisible(tripletButton);
+
         importSessionButton.setButtonText("Import Session");
         importSessionButton.onClick = [this] { chooseImportSessionFile(); };
         addAndMakeVisible(importSessionButton);
@@ -162,7 +168,8 @@ public:
         }
 
         drawTimelineGrid(g, geometry, axisY, viewEndMs, visibleMs,
-                         { 0.0, gridBeatMs, gridBeatsPerBar, true });
+                         { 0.0, gridBeatMs, gridBeatsPerBar, true,
+                           snapSubdivisionsPerBeat() });
 
         const float labelFontSize = rowH >= 18.0f ? 14.0f : (rowH >= 12.0f ? 12.0f : 10.0f);
         const int labelX = graphArea.getX() + 4;
@@ -222,6 +229,8 @@ public:
         top.removeFromRight(6);
         clearButton.setBounds(top.removeFromRight(64).reduced(0, 8));
         top.removeFromRight(6);
+        tripletButton.setBounds(top.removeFromRight(72).reduced(0, 8));
+        top.removeFromRight(6);
         saveAsButton.setBounds(top.removeFromRight(76).reduced(0, 8));
         top.removeFromRight(6);
         saveButton.setBounds(top.removeFromRight(64).reduced(0, 8));
@@ -271,7 +280,9 @@ private:
         const int row = laneIndexAtY(pos.y);
 
         if (row >= 0 && pos.x <= graphRight) {
-            const int step = drumkick::patternStepAtTimeMs(clickTimeMs, 0.0, gridBeatMs);
+            const int step = drumkick::patternSnapStep(
+                drumkick::patternStepAtTimeMs(clickTimeMs, 0.0, gridBeatMs),
+                snapStepQuantum());
             toggleHit(kit[static_cast<size_t>(row)].note, step);
             repaint();
             return;
@@ -282,7 +293,8 @@ private:
 
         const double snapOffsetMs = 8.0 / graphW * visibleMs;
         const double markerTime = juce::jmax(
-            0.0, drumkick::snapToSixteenthMs(xToTimeMs(pos.x), 0.0, gridBeatMs, snapOffsetMs));
+            0.0, drumkick::snapToGridMs(xToTimeMs(pos.x), 0.0, gridBeatMs,
+                                        snapSubdivisionsPerBeat(), snapOffsetMs));
         markers.add(markerTime);
         markDirty();
     }
@@ -301,6 +313,14 @@ private:
 
     double getLiveViewEndMs() const override {
         return viewEndMs;
+    }
+
+    int snapSubdivisionsPerBeat() const {
+        return tripletButton.getToggleState() ? 3 : 4;
+    }
+
+    int snapStepQuantum() const {
+        return drumkick::patternStepsPerBeat / snapSubdivisionsPerBeat();
     }
 
     juce::Rectangle<int> getGraphArea() const {
@@ -427,16 +447,16 @@ private:
         for (const auto& hit : hits)
             maxStep = juce::jmax(maxStep, hit.step);
 
-        const double stepMs = gridBeatMs * 0.25;
+        const double stepMs = gridBeatMs / static_cast<double>(drumkick::patternStepsPerBeat);
 
         if (stepMs > 0.0)
             for (const auto& marker : markers.all())
                 maxStep = juce::jmax(maxStep,
                                      static_cast<int>(std::ceil(marker.timeMs / stepMs - 1e-9)));
 
-        const int stepsPerBar = juce::jmax(1, gridBeatsPerBar) * 4;
+        const int stepsPerBar = juce::jmax(1, gridBeatsPerBar) * drumkick::patternStepsPerBeat;
         const int loopSteps = drumkick::patternLoopSteps(maxStep, stepsPerBar);
-        const double durationMs = static_cast<double>(loopSteps) * gridBeatMs * 0.25;
+        const double durationMs = static_cast<double>(loopSteps) * stepMs;
 
         visibleMs = clampVisibleForComponent(drumkick::visibleMsToFitFromCursor(durationMs));
         viewEndMs = drumkick::cursorViewEndMs(0.0, visibleMs);
@@ -446,7 +466,7 @@ private:
     juce::String serializePattern() const {
         juce::DynamicObject::Ptr root = new juce::DynamicObject();
         root->setProperty("format", "DrumKickPattern");
-        root->setProperty("version", 1);
+        root->setProperty("version", 2);
 
         juce::Array<juce::var> hitsArray;
         hitsArray.ensureStorageAllocated(static_cast<int>(hits.size()));
@@ -461,7 +481,7 @@ private:
         root->setProperty("hits", hitsArray);
 
         juce::Array<juce::var> markersArray;
-        const double stepMs = gridBeatMs * 0.25;
+        const double stepMs = gridBeatMs / static_cast<double>(drumkick::patternStepsPerBeat);
 
         for (const auto& marker : markers.all()) {
             juce::DynamicObject::Ptr obj = new juce::DynamicObject();
@@ -478,7 +498,8 @@ private:
         const auto parsed = juce::JSON::parse(json);
         auto* root = parsed.getDynamicObject();
 
-        if (root == nullptr || root->getProperty("format").toString() != "DrumKickPattern")
+        if (root == nullptr || root->getProperty("format").toString() != "DrumKickPattern"
+            || static_cast<int>(root->getProperty("version")) != 2)
             return false;
 
         std::vector<drumkick::PatternHit> loadedHits;
@@ -510,7 +531,7 @@ private:
         }
 
         std::vector<MarkerTrack::Marker> loadedMarkers;
-        const double stepMs = gridBeatMs * 0.25;
+        const double stepMs = gridBeatMs / static_cast<double>(drumkick::patternStepsPerBeat);
 
         if (auto* markersArray = root->getProperty("markers").getArray()) {
             for (const auto& item : *markersArray) {
@@ -580,7 +601,8 @@ private:
                 if (note < 0 || note >= 128 || timeVar.isVoid() || ! std::isfinite(relTimeMs))
                     continue;
 
-                const int step = drumkick::patternStepAtTimeMs(relTimeMs, 0.0, beatMs);
+                const int step = drumkick::patternSnapStep(
+                    drumkick::patternStepAtTimeMs(relTimeMs, 0.0, beatMs), snapStepQuantum());
 
                 if (step < 0 || step >= drumkick::patternClickStepCapacity)
                     continue;
@@ -790,6 +812,7 @@ private:
     juce::TextButton saveButton;
     juce::TextButton saveAsButton;
     juce::TextButton clearButton;
+    juce::TextButton tripletButton;
     juce::TextButton importSessionButton;
     juce::TextButton doneButton;
     BrandLogo brandLogo;

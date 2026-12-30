@@ -82,12 +82,12 @@ On Android, the file chooser opens the app's sessions folder by default. On desk
 
 ![Pattern editor with pattern_1.drumpat loaded](images/pattern-editor.png)
 
-Open the pattern editor with **Pattern**. It is a looping practice pattern laid out in 1/16-note steps, one bar per line across the timeline.
+Open the pattern editor with **Pattern**. It is a looping practice pattern laid out in 1/16-note steps, one bar per line across the timeline. Use **Triplet** to switch the editing grid to 8th-note triplets; hits already placed on either grid are kept.
 
 ### Editing a pattern
 
-- Tap a cell in a drum lane to add or remove a hit at that 1/16 step.
-- Tap an empty area of the graph to add a marker at the snapped 1/16 position.
+- Tap a cell in a drum lane to add or remove a hit at the active grid step (1/16 or triplet).
+- Tap an empty area of the graph to add a marker at the snapped active-grid position.
 - Tap a marker line to select it. Select two markers to show the interval between them.
 - Tap a marker label to rename it or use **Delete**, **Delete before** or **Delete after**.
 
@@ -97,6 +97,7 @@ Open the pattern editor with **Pattern**. It is a looping practice pattern laid 
 - **Load**: open a `.drumpat` file, for example `Samples/pattern_1.drumpat`.
 - **Save**: save changes to the current pattern file.
 - **Save As**: save to a new `.drumpat` file.
+- **Triplet**: toggle the editing and snapping grid between 1/16 notes and 8th-note triplets.
 - **Clear**: remove all pattern hits and markers.
 - **Done**: return to the main screen.
 

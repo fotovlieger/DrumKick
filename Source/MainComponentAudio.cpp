@@ -60,8 +60,8 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info) 
     for (size_t i = 0; i < patternClicks.words.size(); ++i)
         patternClicks.words[i] = metro.patternClickWords[i].load(std::memory_order_relaxed);
 
-    const int patternLoop = drumkick::patternLoopSteps(patternClicks.maxStep,
-                                                       scheduler.beatsPerBar * 4);
+    const int patternLoop = drumkick::patternLoopSteps(
+        patternClicks.maxStep, scheduler.beatsPerBar * drumkick::patternStepsPerBeat);
     // blockStartMs is stamped once per callback; per-sample beat times are
     // derived from it. Device output latency is added later on the UI side.
     const double blockStartMs = juce::Time::getMillisecondCounterHiRes();

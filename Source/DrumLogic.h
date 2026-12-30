@@ -18,7 +18,8 @@ namespace drumkick {
     inline constexpr double minVisibleMs = 500.0;
     inline constexpr double maxVisibleMs = 120000.0;
     inline constexpr double defaultVisibleMs = 5000.0;
-    inline constexpr int patternStepsPerBar = 16;
+    inline constexpr int patternStepsPerBeat = 12;
+    inline constexpr int patternStepsPerBar = beatsPerBar * patternStepsPerBeat;
 
     struct PatternHit {
         int note;
@@ -112,8 +113,9 @@ namespace drumkick {
         if (maxStep < 0)
             return 0.0;
 
-        const int stepsPerBar = std::max(1, beatsPerBar) * 4;
-        return static_cast<double>(patternLoopSteps(maxStep, stepsPerBar)) * beatMs * 0.25;
+        const int stepsPerBar = std::max(1, beatsPerBar) * patternStepsPerBeat;
+        return static_cast<double>(patternLoopSteps(maxStep, stepsPerBar))
+               * beatMs / static_cast<double>(patternStepsPerBeat);
     }
 
     struct MidiHit {
@@ -166,9 +168,9 @@ namespace drumkick {
         if (maxStep < 0)
             return false;
 
-        const int stepsPerBar = std::max(1, beatsPerBar) * 4;
+        const int stepsPerBar = std::max(1, beatsPerBar) * patternStepsPerBeat;
         const int loopSteps = patternLoopSteps(maxStep, stepsPerBar);
-        const double stepMs = beatMs * 0.25;
+        const double stepMs = beatMs / static_cast<double>(patternStepsPerBeat);
         const double loopMs = static_cast<double>(loopSteps) * stepMs;
 
         if (loopMs <= 0.0)
@@ -445,15 +447,24 @@ namespace drumkick {
     };
 
     inline double patternStepToTimeMs(int step, double originMs, double beatMs) {
-        return originMs + static_cast<double>(step) * beatMs * 0.25;
+        return originMs
+               + static_cast<double>(step) * beatMs / static_cast<double>(patternStepsPerBeat);
     }
 
     inline int patternStepAtTimeMs(double timeMs, double originMs, double beatMs) {
         if (beatMs <= 0.0)
             return 0;
 
-        const double position = (timeMs - originMs) / (beatMs * 0.25);
+        const double stepMs = beatMs / static_cast<double>(patternStepsPerBeat);
+        const double position = (timeMs - originMs) / stepMs;
         return std::max(0, static_cast<int>(std::lround(position)));
+    }
+
+    inline int patternSnapStep(int step, int subdivisionSteps) {
+        if (subdivisionSteps <= 0)
+            return step;
+
+        return ((step + subdivisionSteps / 2) / subdivisionSteps) * subdivisionSteps;
     }
 
     inline double clampBpm(double bpm) {
@@ -502,13 +513,14 @@ namespace drumkick {
         return std::clamp(viewEndMs, minEnd, latestEndMs);
     }
 
-    inline double snapToSixteenthMs(double timeMs, double originMs, double beatMs, double maxOffsetMs) {
-        // Only snap when the nearest 1/16 grid line is within maxOffsetMs;
+    inline double snapToGridMs(double timeMs, double originMs, double beatMs,
+                               int subdivisionsPerBeat, double maxOffsetMs) {
+        // Only snap when the nearest grid line is within maxOffsetMs;
         // otherwise keep the free time so deliberate off-grid markers survive.
-        if (beatMs <= 0.0 || maxOffsetMs < 0.0)
+        if (beatMs <= 0.0 || subdivisionsPerBeat <= 0 || maxOffsetMs < 0.0)
             return timeMs;
 
-        const double stepMs = beatMs * 0.25;
+        const double stepMs = beatMs / static_cast<double>(subdivisionsPerBeat);
         const double snapped = originMs + std::round((timeMs - originMs) / stepMs) * stepMs;
         return std::abs(snapped - timeMs) <= maxOffsetMs ? snapped : timeMs;
     }
@@ -1040,7 +1052,8 @@ namespace drumkick {
 
                 const int fired = nextStep;
                 nextStep = (nextStep + 1) % loopSteps;
-                samplesToNextStep += samplesPerBeat(bpm, sampleRate) * 0.25 - 1.0;
+                samplesToNextStep += samplesPerBeat(bpm, sampleRate)
+                                     / static_cast<double>(patternStepsPerBeat) - 1.0;
                 return fired;
             }
 

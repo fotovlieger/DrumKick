@@ -26,6 +26,40 @@ namespace drumkick {
         int step;
     };
 
+    struct PatternGridChoice {
+        const char* label;
+        int quantum;
+    };
+
+    inline constexpr std::array<PatternGridChoice, 6> patternGridChoices {{
+        { "1/4", 12 },
+        { "1/4T", 8 },
+        { "1/8", 6 },
+        { "1/8T", 4 },
+        { "1/16", 3 },
+        { "1/16T", 2 }
+    }};
+    inline constexpr int defaultPatternGridQuantum = 3;
+
+    inline bool isPatternGridQuantum(int quantum) {
+        return std::any_of(patternGridChoices.begin(), patternGridChoices.end(),
+                           [quantum](const PatternGridChoice& choice) {
+                               return choice.quantum == quantum;
+                           });
+    }
+
+    inline int normalizePatternGridQuantum(int quantum) {
+        return isPatternGridQuantum(quantum) ? quantum : defaultPatternGridQuantum;
+    }
+
+    inline const char* patternGridLabel(int quantum) {
+        for (const auto& choice : patternGridChoices)
+            if (choice.quantum == quantum)
+                return choice.label;
+
+        return "1/16";
+    }
+
     enum class MetronomeMode {
         Off,
         On,
@@ -460,11 +494,11 @@ namespace drumkick {
         return std::max(0, static_cast<int>(std::lround(position)));
     }
 
-    inline int patternSnapStep(int step, int subdivisionSteps) {
-        if (subdivisionSteps <= 0)
+    inline int patternSnapStep(int step, int gridQuantum) {
+        if (gridQuantum <= 0)
             return step;
 
-        return ((step + subdivisionSteps / 2) / subdivisionSteps) * subdivisionSteps;
+        return ((step + gridQuantum / 2) / gridQuantum) * gridQuantum;
     }
 
     inline double clampBpm(double bpm) {
@@ -513,15 +547,16 @@ namespace drumkick {
         return std::clamp(viewEndMs, minEnd, latestEndMs);
     }
 
-    inline double snapToGridMs(double timeMs, double originMs, double beatMs,
-                               int subdivisionsPerBeat, double maxOffsetMs) {
+    inline double snapToPatternGridMs(double timeMs, double originMs, double beatMs,
+                                      int gridQuantum, double maxOffsetMs) {
         // Only snap when the nearest grid line is within maxOffsetMs;
         // otherwise keep the free time so deliberate off-grid markers survive.
-        if (beatMs <= 0.0 || subdivisionsPerBeat <= 0 || maxOffsetMs < 0.0)
+        if (beatMs <= 0.0 || gridQuantum <= 0 || maxOffsetMs < 0.0)
             return timeMs;
 
-        const double stepMs = beatMs / static_cast<double>(subdivisionsPerBeat);
-        const double snapped = originMs + std::round((timeMs - originMs) / stepMs) * stepMs;
+        const double gridMs = beatMs * static_cast<double>(gridQuantum)
+                              / static_cast<double>(patternStepsPerBeat);
+        const double snapped = originMs + std::round((timeMs - originMs) / gridMs) * gridMs;
         return std::abs(snapped - timeMs) <= maxOffsetMs ? snapped : timeMs;
     }
 

@@ -10,7 +10,7 @@ struct TimelineGridConfig {
     double beatMs = 500.0;
     int beatsPerBar = drumkick::beatsPerBar;
     bool barsMode = true;
-    int subdivisionsPerBeat = 4;
+    int gridQuantum = drumkick::defaultPatternGridQuantum;
 };
 
 inline void drawTimelineGrid(juce::Graphics& g, const juce::Rectangle<float>& geometry, float axisY,
@@ -78,50 +78,22 @@ inline void drawTimelineGrid(juce::Graphics& g, const juce::Rectangle<float>& ge
         return pixels >= 44.0 ? 1 : static_cast<int>(std::ceil(44.0 / juce::jmax(1.0, pixels)));
     };
 
-    if (grid.subdivisionsPerBeat == 4) {
-        const double sixteenthMs = beatMsSafe * 0.25;
-        if (sixteenthMs / visibleMs * graphW >= 8.0) {
-            const long long first = firstIndex(sixteenthMs);
-            const long long last = lastIndex(sixteenthMs);
+    const int gridQuantum = juce::jmax(1, grid.gridQuantum);
+    const double gridMs = beatMsSafe * static_cast<double>(gridQuantum)
+                          / static_cast<double>(drumkick::patternStepsPerBeat);
+    if (gridMs / visibleMs * graphW >= 8.0) {
+        const long long first = firstIndex(gridMs);
+        const long long last = lastIndex(gridMs);
 
-            if (last - first <= 8000) {
-                for (long long k = first; k <= last; ++k) {
-                    if ((k & 1LL) == 0)
-                        continue; // Even lines coincide with the stronger 1/8 grid.
+        if (last - first <= 16000) {
+            for (long long k = first; k <= last; ++k) {
+                const long long stepIndex = k * gridQuantum;
+                if (stepIndex % static_cast<long long>(drumkick::patternStepsPerBeat) == 0)
+                    continue; // Beat and bar lines are drawn separately.
 
-                    drawDottedLine(xForTime(timeAt(k, sixteenthMs)), colourSixteenthLine);
-                }
-            }
-        }
-
-        const double eighthMs = beatMsSafe * 0.5;
-        if (eighthMs / visibleMs * graphW >= 8.0) {
-            const long long first = firstIndex(eighthMs);
-            const long long last = lastIndex(eighthMs);
-
-            if (last - first <= 4000) {
-                for (long long k = first; k <= last; ++k) {
-                    if ((k & 1LL) == 0)
-                        continue; // Even lines coincide with beats.
-
-                    drawDottedLine(xForTime(timeAt(k, eighthMs)), colourEighthLine);
-                }
-            }
-        }
-    }
-    else if (grid.subdivisionsPerBeat == 3) {
-        const double tripletMs = beatMsSafe / 3.0;
-        if (tripletMs / visibleMs * graphW >= 8.0) {
-            const long long first = firstIndex(tripletMs);
-            const long long last = lastIndex(tripletMs);
-
-            if (last - first <= 8000) {
-                for (long long k = first; k <= last; ++k) {
-                    if (k % 3 == 0)
-                        continue; // Beat lines are drawn separately.
-
-                    drawDottedLine(xForTime(timeAt(k, tripletMs)), colourEighthLine);
-                }
+                const auto colour = (gridQuantum == 3 && (k % 2) == 0) ? colourEighthLine
+                                  : (gridQuantum >= 4 ? colourEighthLine : colourSixteenthLine);
+                drawDottedLine(xForTime(timeAt(k, gridMs)), colour);
             }
         }
     }
@@ -260,8 +232,15 @@ public:
     }
 
     void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override {
-        if ((e.mods.isCtrlDown() || e.mods.isCommandDown()) && wheel.deltaY != 0.0f)
+        if (wheel.deltaY == 0.0f)
+            return;
+
+       #if JUCE_LINUX
+        zoomByFactor(e.position.x, std::exp(-static_cast<double>(wheel.deltaY) * 0.5));
+       #else
+        if (e.mods.isCtrlDown() || e.mods.isCommandDown())
             zoomByFactor(e.position.x, std::exp(-static_cast<double>(wheel.deltaY) * 0.5));
+       #endif
     }
 
     void mouseUp(const juce::MouseEvent& e) override {

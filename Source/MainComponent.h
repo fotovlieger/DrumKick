@@ -101,6 +101,7 @@ private:
     void chooseLoadSessionFile();
     void loadSessionFile(const juce::File& file);
     void updateGraphGrid();
+    void applyPatternGridQuantum(int newQuantum);
     void updateWindowTitle();
     void updateFilesLabel();
     void setMainControlsVisible(bool visible);
@@ -132,6 +133,7 @@ private:
     SessionDialog sessionDialog { saveButton, saveAsButton, loadButton, clearButton };
     juce::TextButton sessionButton;
     juce::TextButton patternButton;
+    juce::TextButton gridButton;
     juce::TextButton kitButton;
     juce::TextButton simButton;
     juce::TextButton exitButton;
@@ -158,6 +160,7 @@ private:
     bool simPrepared = false;
     bool simAnchorAtRunStart = false;
     bool barsMode = true;
+    int gridQuantum = drumkick::defaultPatternGridQuantum;
     juce::String loadedSessionFileName;
     juce::File currentSessionFile;
     juce::File lastReadSessionFile;

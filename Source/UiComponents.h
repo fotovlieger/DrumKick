@@ -3,6 +3,10 @@
 
 #include <juce_audio_utils/juce_audio_utils.h>
 
+#include <functional>
+
+#include "DrumLogic.h"
+
 inline juce::Colour noteColour(int note) {
     if (note == 35 || note == 36) return juce::Colour(0xffff4d4d);        // kick
     if (note == 23 || note == 37 || note == 38 || note == 39 || note == 40)
@@ -16,6 +20,32 @@ inline juce::Colour noteColour(int note) {
         || note == 55 || note == 56 || note == 57 || note == 59)
         return juce::Colour(0xffb07dff);                                  // cymbals
     return juce::Colour(0xffa0a6b0);
+}
+
+inline juce::String patternGridButtonLabel(int quantum) {
+    return juce::String("Grid: ") + drumkick::patternGridLabel(quantum);
+}
+
+inline void showPatternGridMenu(juce::Component& target, int currentQuantum,
+                                std::function<void(int)> onSelected) {
+    juce::PopupMenu menu;
+
+    for (size_t i = 0; i < drumkick::patternGridChoices.size(); ++i) {
+        const auto& choice = drumkick::patternGridChoices[i];
+        menu.addItem(static_cast<int>(i) + 1, juce::String(choice.label), true,
+                     choice.quantum == currentQuantum);
+    }
+
+    juce::Component::SafePointer<juce::Component> safeTarget(&target);
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&target),
+                       [safeTarget, onSelected](int result) {
+                           if (safeTarget == nullptr || result <= 0
+                               || result > static_cast<int>(drumkick::patternGridChoices.size()))
+                               return;
+
+                           onSelected(drumkick::patternGridChoices[
+                               static_cast<size_t>(result - 1)].quantum);
+                       });
 }
 
 class BrandLogo : public juce::Component {

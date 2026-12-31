@@ -25,6 +25,7 @@ The main screen is the live timeline:
 | **Start / Stop** | Starts a fresh take or stops and freezes the take. Starting clears the previous take's hits and markers. |
 | **Session** | Opens the session menu to load, save or clear recorded takes. |
 | **Pattern** | Opens the pattern editor. |
+| **Grid** | Selects the timeline/editor grid: `1/4`, `1/4T`, `1/8`, `1/8T`, `1/16` or `1/16T`. `T` marks triplets. |
 | **Kit** | Opens the drum kit editor. |
 | **SIM** | When on, plays the loaded session's note timing while running. Useful for trying a session without a drum kit. |
 | **Exit** | Closes DrumKick. |
@@ -82,11 +83,11 @@ On Android, the file chooser opens the app's sessions folder by default. On desk
 
 ![Pattern editor with pattern_1.drumpat loaded](images/pattern-editor.png)
 
-Open the pattern editor with **Pattern**. It is a looping practice pattern laid out in 1/16-note steps, one bar per line across the timeline. Use **Triplet** to switch the editing grid to 8th-note triplets; hits already placed on either grid are kept.
+Open the pattern editor with **Pattern**. It is a looping practice pattern laid out in 1/16-note steps, one bar per line across the timeline. Use **Grid** to choose `1/4`, `1/4T`, `1/8`, `1/8T`, `1/16` or `1/16T`; hits already placed on any grid are kept.
 
 ### Editing a pattern
 
-- Tap a cell in a drum lane to add or remove a hit at the active grid step (1/16 or triplet).
+- Tap a drum lane to add a hit at the active grid step, or tap an existing hit to remove it.
 - Tap an empty area of the graph to add a marker at the snapped active-grid position.
 - Tap a marker line to select it. Select two markers to show the interval between them.
 - Tap a marker label to rename it or use **Delete**, **Delete before** or **Delete after**.
@@ -97,7 +98,7 @@ Open the pattern editor with **Pattern**. It is a looping practice pattern laid 
 - **Load**: open a `.drumpat` file, for example `Samples/pattern_1.drumpat`.
 - **Save**: save changes to the current pattern file.
 - **Save As**: save to a new `.drumpat` file.
-- **Triplet**: toggle the editing and snapping grid between 1/16 notes and 8th-note triplets.
+- **Grid**: choose the editing and snapping grid (`1/4`, `1/4T`, `1/8`, `1/8T`, `1/16` or `1/16T`).
 - **Clear**: remove all pattern hits and markers.
 - **Done**: return to the main screen.
 

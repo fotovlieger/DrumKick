@@ -126,18 +126,22 @@ public:
         liveTimingStats = stats;
     }
 
-    void setGrid(double originMs, double newBeatMs, int newBeatsPerBar, bool shouldShowBars) {
+    void setGrid(double originMs, double newBeatMs, int newBeatsPerBar, bool shouldShowBars,
+                 int newGridQuantum) {
         newBeatMs = juce::jmax(1.0, newBeatMs);
         newBeatsPerBar = juce::jmax(1, newBeatsPerBar);
+        newGridQuantum = drumkick::normalizePatternGridQuantum(newGridQuantum);
 
         if (gridOriginMs == originMs && beatMs == newBeatMs
-            && gridBeatsPerBar == newBeatsPerBar && barsMode == shouldShowBars)
+            && gridBeatsPerBar == newBeatsPerBar && barsMode == shouldShowBars
+            && gridQuantum == newGridQuantum)
             return;
 
         gridOriginMs = originMs;
         beatMs = newBeatMs;
         gridBeatsPerBar = newBeatsPerBar;
         barsMode = shouldShowBars;
+        gridQuantum = newGridQuantum;
 
         if (stopped.load(std::memory_order_relaxed))
             repaint();
@@ -292,6 +296,7 @@ private:
     double gridOriginMs = 0.0;
     double beatMs = 500.0;
     int gridBeatsPerBar = drumkick::beatsPerBar;
+    int gridQuantum = drumkick::defaultPatternGridQuantum;
     bool barsMode = true;
 
     std::atomic<bool> stopped { true };

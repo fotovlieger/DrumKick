@@ -385,7 +385,7 @@ void HitGraph::paint(juce::Graphics& g) {
     const double beatMsSafe = juce::jmax(1.0, beatMs);
 
     drawTimelineGrid(g, geometry, axisY, viewEndMs, visibleMs,
-                     { gridOriginMs, beatMs, gridBeatsPerBar, barsMode });
+                     { gridOriginMs, beatMs, gridBeatsPerBar, barsMode, gridQuantum });
 
     if (lanesScratch.empty()) {
         g.setColour(juce::Colour(0xff6b7382));
@@ -741,11 +741,11 @@ void HitGraph::handleGraphTap(const juce::Point<float>& pos) {
     }
 
     // Priority: label tap -> marker line tap -> nearest hit within 18px -> free
-    // time snapped to the nearest 1/16 (only if within ~8px of the snap point).
+    // time snapped to the active grid (only if within ~8px of the snap point).
     const double clickTimeMs = xToTimeMs(pos.x);
     const double snapOffsetMs = 8.0 / graphW * visibleMs;
-    const double snappedTimeMs = drumkick::snapToGridMs(clickTimeMs, gridOriginMs, beatMs, 4,
-                                                        snapOffsetMs);
+    const double snappedTimeMs = drumkick::snapToPatternGridMs(clickTimeMs, gridOriginMs, beatMs,
+                                                              gridQuantum, snapOffsetMs);
     if (stopped.load(std::memory_order_relaxed)) {
         markers.add(foundNote ? bestTime : snappedTimeMs);
         repaint();

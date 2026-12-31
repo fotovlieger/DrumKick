@@ -89,12 +89,13 @@ int main() {
     assert(std::abs(clampViewEndMs(0.0, 5000.0, 10000.0, 20000.0) - 10000.0) < 1e-9);
 
     // Marker snapping to the nearest grid line within the click tolerance.
-    assert(std::abs(snapToGridMs(1100.0, 1000.0, 500.0, 4, 30.0) - 1125.0) < 1e-9);
-    assert(std::abs(snapToGridMs(1120.0, 1000.0, 500.0, 4, 10.0) - 1125.0) < 1e-9);
-    assert(std::abs(snapToGridMs(1150.0, 1000.0, 500.0, 4, 10.0) - 1150.0) < 1e-9);
-    assert(std::abs(snapToGridMs(1000.0, 1000.0, 500.0, 4, 0.0) - 1000.0) < 1e-9);
-    assert(std::abs(snapToGridMs(1160.0, 1000.0, 500.0, 3, 30.0) - 3500.0 / 3.0) < 1e-9);
-    assert(std::abs(snapToGridMs(1100.0, 1000.0, 500.0, 3, 30.0) - 1100.0) < 1e-9);
+    assert(std::abs(snapToPatternGridMs(1100.0, 1000.0, 500.0, 3, 30.0) - 1125.0) < 1e-9);
+    assert(std::abs(snapToPatternGridMs(1120.0, 1000.0, 500.0, 3, 10.0) - 1125.0) < 1e-9);
+    assert(std::abs(snapToPatternGridMs(1150.0, 1000.0, 500.0, 3, 10.0) - 1150.0) < 1e-9);
+    assert(std::abs(snapToPatternGridMs(1000.0, 1000.0, 500.0, 3, 0.0) - 1000.0) < 1e-9);
+    assert(std::abs(snapToPatternGridMs(1160.0, 1000.0, 500.0, 4, 30.0) - 3500.0 / 3.0) < 1e-9);
+    assert(std::abs(snapToPatternGridMs(1100.0, 1000.0, 500.0, 4, 30.0) - 1100.0) < 1e-9);
+    assert(std::abs(snapToPatternGridMs(1320.0, 1000.0, 500.0, 8, 30.0) - 4000.0 / 3.0) < 1e-9);
 
     assert(niceTickMs(5000.0) == 1000.0);
     assert(niceTickMs(120000.0) == 15000.0);
@@ -177,6 +178,18 @@ int main() {
     assert(patternSnapStep(2, 4) == 4);
     assert(patternSnapStep(5, 4) == 4);
     assert(patternSnapStep(6, 4) == 8);
+    assert(patternSnapStep(4, 8) == 8);
+    assert(patternGridChoices.size() == 6);
+    assert(defaultPatternGridQuantum == 3);
+
+    for (const auto& choice : patternGridChoices)
+        assert(patternStepsPerBar % choice.quantum == 0);
+
+    assert(normalizePatternGridQuantum(8) == 8);
+    assert(normalizePatternGridQuantum(0) == defaultPatternGridQuantum);
+    assert(normalizePatternGridQuantum(99) == defaultPatternGridQuantum);
+    assert(std::string(patternGridLabel(2)) == "1/16T");
+    assert(std::string(patternGridLabel(8)) == "1/4T");
 
     // Live pattern matching: nearest unused event within +/-100ms.
     {

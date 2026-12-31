@@ -30,6 +30,8 @@ MainComponent::MainComponent() {
     const double savedBpm = juce::jlimit(40.0, 240.0, settings.getDoubleValue("bpm", 120.0));
     const int savedMeter = settings.getIntValue("meter", drumkick::beatsPerBar) == 3 ? 3 : drumkick::beatsPerBar;
     barsMode = settings.getBoolValue("bars", true);
+    gridQuantum = drumkick::normalizePatternGridQuantum(
+        settings.getIntValue("gridQuantum", drumkick::defaultPatternGridQuantum));
     const double savedZoom = drumkick::clampVisibleMs(settings.getDoubleValue("zoom", drumkick::defaultVisibleMs));
     lastSavedZoom = savedZoom;
 
@@ -174,6 +176,14 @@ MainComponent::MainComponent() {
     patternButton.onClick = [this] { showPatternEditor(true); };
     uiRoot.addAndMakeVisible(patternButton);
 
+    gridButton.setButtonText(patternGridButtonLabel(gridQuantum));
+    gridButton.onClick = [this] {
+        showPatternGridMenu(gridButton, gridQuantum, [this](int quantum) {
+            applyPatternGridQuantum(quantum);
+        });
+    };
+    uiRoot.addAndMakeVisible(gridButton);
+
     kitButton.setButtonText("Kit");
     kitButton.onClick = [this] { showKitEditor(true); };
     uiRoot.addAndMakeVisible(kitButton);
@@ -184,8 +194,12 @@ MainComponent::MainComponent() {
     simButton.onClick = [this] { resetSimulation(); };
     uiRoot.addAndMakeVisible(simButton);
 
+    patternEditor.setGridQuantum(gridQuantum);
     patternEditor.onDone = [this] { showPatternEditor(false); };
     patternEditor.onHitsChanged = [this] { updatePatternSteps(); };
+    patternEditor.onGridQuantumChanged = [this](int quantum) {
+        applyPatternGridQuantum(quantum);
+    };
     patternEditor.onPatternLoaded = [this] {
         if (graph.isStopped())
             graph.fitStoppedViewToContent();
@@ -367,8 +381,8 @@ void MainComponent::layoutUi() {
     // Reserve the hamburger first so it always stays at the far right.
     hamburgerButton.setBounds(top.removeFromRight(42).reduced(0, 9));
     top.removeFromRight(6);
-    // 730px covers brand + version + all fixed-width controls other than the slider.
-    const int sliderWidth = juce::jlimit(90, 272, top.getWidth() - 730);
+    // 832px covers brand + version + all fixed-width controls other than the slider.
+    const int sliderWidth = juce::jlimit(90, 272, top.getWidth() - 832);
 
     brandLogo.setBounds(top.removeFromLeft(28).withSizeKeepingCentre(28, 28));
     top.removeFromLeft(4);
@@ -394,6 +408,8 @@ void MainComponent::layoutUi() {
     sessionButton.setBounds(top.removeFromLeft(64).reduced(0, 9));
     top.removeFromLeft(6);
     patternButton.setBounds(top.removeFromLeft(68).reduced(0, 9));
+    top.removeFromLeft(6);
+    gridButton.setBounds(top.removeFromLeft(96).reduced(0, 9));
     top.removeFromLeft(6);
     kitButton.setBounds(top.removeFromLeft(46).reduced(0, 9));
     top.removeFromLeft(6);
@@ -422,6 +438,9 @@ void MainComponent::resetSettings() {
     meterButton.setButtonText(meterLabel(drumkick::beatsPerBar));
     barsMode = true;
     axisButton.setButtonText(axisLabel(true));
+    gridQuantum = drumkick::defaultPatternGridQuantum;
+    gridButton.setButtonText(patternGridButtonLabel(gridQuantum));
+    patternEditor.setGridQuantum(gridQuantum);
     graph.setVisibleMs(drumkick::defaultVisibleMs);
     lastSavedZoom = drumkick::defaultVisibleMs;
     applyKit(drumkick::defaultKit());
@@ -429,6 +448,7 @@ void MainComponent::resetSettings() {
     settings.setValue("bpm", 120.0);
     settings.setValue("meter", drumkick::beatsPerBar);
     settings.setValue("bars", true);
+    settings.setValue("gridQuantum", gridQuantum);
     settings.setValue("zoom", drumkick::defaultVisibleMs);
     settings.saveIfNeeded();
 
@@ -622,8 +642,23 @@ void MainComponent::updateGraphGrid() {
     const double bpm = juce::jlimit(20.0, 400.0, static_cast<double>(bpmSlider.getValue()));
     const double beatMs = 60000.0 / bpm;
     const int beatCount = metro.beatsPerBar.load(std::memory_order_relaxed);
-    graph.setGrid(gridOriginMs, beatMs, beatCount, barsMode);
+    graph.setGrid(gridOriginMs, beatMs, beatCount, barsMode, gridQuantum);
     patternEditor.setGrid(beatMs, beatCount);
+}
+
+void MainComponent::applyPatternGridQuantum(int newQuantum) {
+    newQuantum = drumkick::normalizePatternGridQuantum(newQuantum);
+
+    if (gridQuantum == newQuantum)
+        return;
+
+    gridQuantum = newQuantum;
+    gridButton.setButtonText(patternGridButtonLabel(gridQuantum));
+    settings.setValue("gridQuantum", gridQuantum);
+    settings.saveIfNeeded();
+    patternEditor.setGridQuantum(gridQuantum);
+    updateGraphGrid();
+    graph.repaint();
 }
 
 void MainComponent::setMainControlsVisible(bool visible) {
@@ -637,6 +672,7 @@ void MainComponent::setMainControlsVisible(bool visible) {
     hamburgerButton.setVisible(visible);
     sessionButton.setVisible(visible);
     patternButton.setVisible(visible);
+    gridButton.setVisible(visible);
     kitButton.setVisible(visible);
     simButton.setVisible(visible);
     exitButton.setVisible(visible);

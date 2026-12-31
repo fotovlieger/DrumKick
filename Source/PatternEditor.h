@@ -34,11 +34,16 @@ public:
         clearButton.onClick = [this] { clearPattern(); };
         addAndMakeVisible(clearButton);
 
-        tripletButton.setButtonText("Triplet");
-        tripletButton.setClickingTogglesState(true);
-        tripletButton.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xff2e4a6b));
-        tripletButton.onClick = [this] { repaint(); };
-        addAndMakeVisible(tripletButton);
+        gridButton.setButtonText(patternGridButtonLabel(gridQuantum));
+        gridButton.onClick = [this] {
+            showPatternGridMenu(gridButton, gridQuantum, [this](int quantum) {
+                if (onGridQuantumChanged)
+                    onGridQuantumChanged(quantum);
+                else
+                    setGridQuantum(quantum);
+            });
+        };
+        addAndMakeVisible(gridButton);
 
         importSessionButton.setButtonText("Import Session");
         importSessionButton.onClick = [this] { chooseImportSessionFile(); };
@@ -55,6 +60,7 @@ public:
     std::function<void()> onDone;
     std::function<void()> onHitsChanged;
     std::function<void()> onPatternLoaded;
+    std::function<void(int)> onGridQuantumChanged;
 
     void setKit(const std::vector<drumkick::KitDrum>& newKit) {
         // Hits are intentionally kept when their drum disappears from the kit;
@@ -92,6 +98,21 @@ public:
 
     const std::vector<drumkick::PatternHit>& getHits() const {
         return hits;
+    }
+
+    int getGridQuantum() const {
+        return gridQuantum;
+    }
+
+    void setGridQuantum(int newQuantum) {
+        newQuantum = drumkick::normalizePatternGridQuantum(newQuantum);
+
+        if (gridQuantum == newQuantum)
+            return;
+
+        gridQuantum = newQuantum;
+        gridButton.setButtonText(patternGridButtonLabel(gridQuantum));
+        repaint();
     }
 
     bool loadPreviousPattern() {
@@ -168,8 +189,7 @@ public:
         }
 
         drawTimelineGrid(g, geometry, axisY, viewEndMs, visibleMs,
-                         { 0.0, gridBeatMs, gridBeatsPerBar, true,
-                           snapSubdivisionsPerBeat() });
+                         { 0.0, gridBeatMs, gridBeatsPerBar, true, gridQuantum });
 
         const float labelFontSize = rowH >= 18.0f ? 14.0f : (rowH >= 12.0f ? 12.0f : 10.0f);
         const int labelX = graphArea.getX() + 4;
@@ -229,7 +249,7 @@ public:
         top.removeFromRight(6);
         clearButton.setBounds(top.removeFromRight(64).reduced(0, 8));
         top.removeFromRight(6);
-        tripletButton.setBounds(top.removeFromRight(72).reduced(0, 8));
+        gridButton.setBounds(top.removeFromRight(96).reduced(0, 8));
         top.removeFromRight(6);
         saveAsButton.setBounds(top.removeFromRight(76).reduced(0, 8));
         top.removeFromRight(6);
@@ -280,10 +300,7 @@ private:
         const int row = laneIndexAtY(pos.y);
 
         if (row >= 0 && pos.x <= graphRight) {
-            const int step = drumkick::patternSnapStep(
-                drumkick::patternStepAtTimeMs(clickTimeMs, 0.0, gridBeatMs),
-                snapStepQuantum());
-            toggleHit(kit[static_cast<size_t>(row)].note, step);
+            toggleHit(kit[static_cast<size_t>(row)].note, clickTimeMs);
             repaint();
             return;
         }
@@ -293,8 +310,8 @@ private:
 
         const double snapOffsetMs = 8.0 / graphW * visibleMs;
         const double markerTime = juce::jmax(
-            0.0, drumkick::snapToGridMs(xToTimeMs(pos.x), 0.0, gridBeatMs,
-                                        snapSubdivisionsPerBeat(), snapOffsetMs));
+            0.0, drumkick::snapToPatternGridMs(xToTimeMs(pos.x), 0.0, gridBeatMs,
+                                               gridQuantum, snapOffsetMs));
         markers.add(markerTime);
         markDirty();
     }
@@ -313,14 +330,6 @@ private:
 
     double getLiveViewEndMs() const override {
         return viewEndMs;
-    }
-
-    int snapSubdivisionsPerBeat() const {
-        return tripletButton.getToggleState() ? 3 : 4;
-    }
-
-    int snapStepQuantum() const {
-        return drumkick::patternStepsPerBeat / snapSubdivisionsPerBeat();
     }
 
     juce::Rectangle<int> getGraphArea() const {
@@ -351,21 +360,38 @@ private:
         return juce::jlimit(0, count - 1, static_cast<int>(localY / rowH));
     }
 
-    void toggleHit(int note, int step) {
-        // Steps must fit PatternClicks' bitset capacity to be clickable.
-        if (note < 0 || note >= 128 || step < 0
-            || step >= drumkick::patternClickStepCapacity)
+    void toggleHit(int note, double clickTimeMs) {
+        if (note < 0 || note >= 128)
             return;
 
-        const auto it = std::find_if(hits.begin(), hits.end(),
-                                     [note, step](const drumkick::PatternHit& hit) {
-                                         return hit.note == note && hit.step == step;
-                                     });
+        const auto geometry = getGeometry();
+        const double toleranceMs = 14.0 / juce::jmax(1.0f, geometry.getWidth()) * visibleMs;
+        auto nearest = hits.end();
+        double bestDistance = toleranceMs;
 
-        if (it != hits.end()) {
-            hits.erase(it);
+        for (auto it = hits.begin(); it != hits.end(); ++it) {
+            if (it->note != note)
+                continue;
+
+            const double hitMs = drumkick::patternStepToTimeMs(it->step, 0.0, gridBeatMs);
+            const double distance = std::abs(hitMs - clickTimeMs);
+
+            if (distance <= bestDistance) {
+                bestDistance = distance;
+                nearest = it;
+            }
+        }
+
+        if (nearest != hits.end()) {
+            hits.erase(nearest);
         }
         else {
+            const int step = drumkick::patternSnapStep(
+                drumkick::patternStepAtTimeMs(clickTimeMs, 0.0, gridBeatMs), gridQuantum);
+
+            if (step < 0 || step >= drumkick::patternClickStepCapacity)
+                return;
+
             hits.push_back({ note, step });
         }
 
@@ -602,7 +628,7 @@ private:
                     continue;
 
                 const int step = drumkick::patternSnapStep(
-                    drumkick::patternStepAtTimeMs(relTimeMs, 0.0, beatMs), snapStepQuantum());
+                    drumkick::patternStepAtTimeMs(relTimeMs, 0.0, beatMs), gridQuantum);
 
                 if (step < 0 || step >= drumkick::patternClickStepCapacity)
                     continue;
@@ -804,6 +830,7 @@ private:
     MarkerTrack markers;
     double gridBeatMs = 500.0;
     int gridBeatsPerBar = drumkick::beatsPerBar;
+    int gridQuantum = drumkick::defaultPatternGridQuantum;
     bool viewInitialised = false;
     std::unique_ptr<juce::FileChooser> fileChooser;
     juce::File currentFile;
@@ -812,7 +839,7 @@ private:
     juce::TextButton saveButton;
     juce::TextButton saveAsButton;
     juce::TextButton clearButton;
-    juce::TextButton tripletButton;
+    juce::TextButton gridButton;
     juce::TextButton importSessionButton;
     juce::TextButton doneButton;
     BrandLogo brandLogo;

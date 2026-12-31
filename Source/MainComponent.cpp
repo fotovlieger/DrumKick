@@ -154,6 +154,10 @@ MainComponent::MainComponent() {
         graph.clearSession();
         loadedSessionFileName.clear();
         currentSessionFile = juce::File();
+        lastReadSessionFile = juce::File();
+        settings.removeValue("lastReadSessionFile");
+        settings.saveIfNeeded();
+        resetSimulation();
         updateWindowTitle();
         updateFilesLabel();
         uiRoot.repaint(beatArea);

@@ -105,14 +105,12 @@ jobs:
           fi
           VERSION="$VERSION" "$TOOLS/appimagetool-x86_64.AppImage" \
             "$APPDIR" "DrumKick-${VERSION}-x86_64.AppImage"
-          tar -czf "DrumKick-${VERSION}-x86_64.AppImage.tar.gz" \
-            "DrumKick-${VERSION}-x86_64.AppImage"
           echo "APPIMAGE_VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - name: Upload AppImage
         uses: actions/upload-artifact@v7
         with:
           name: DrumKick-linux-x64
-          path: DrumKick-${{ env.APPIMAGE_VERSION }}-x86_64.AppImage.tar.gz
+          path: DrumKick-${{ env.APPIMAGE_VERSION }}-x86_64.AppImage
           if-no-files-found: error
           retention-days: 30

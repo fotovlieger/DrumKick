@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=DrumKick
+Comment=Drum practice and timing monitor
+Exec=DrumKick
+Icon=drumkick
+Terminal=false
+Categories=AudioVideo;Audio;Education;

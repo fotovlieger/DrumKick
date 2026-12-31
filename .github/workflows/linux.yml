@@ -33,7 +33,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             build-essential cmake ninja-build pkg-config git \
-            file patchelf desktop-file-utils wget \
+            file patchelf desktop-file-utils appstream wget \
             libasound2-dev libfreetype-dev libfontconfig1-dev \
             libx11-dev libxcomposite-dev libxcursor-dev libxext-dev \
             libxinerama-dev libxrandr-dev libxrender-dev \
@@ -63,10 +63,14 @@ jobs:
           mkdir -p "$APPDIR/usr/bin" \
                    "$APPDIR/usr/share/applications" \
                    "$APPDIR/usr/share/icons/hicolor/256x256/apps" \
+                   "$APPDIR/usr/share/metainfo" \
                    "$TOOLS"
           cp build-linux/DrumKick_artefacts/Release/DrumKick "$APPDIR/usr/bin/DrumKick"
-          cp packaging/drumkick.desktop "$APPDIR/usr/share/applications/drumkick.desktop"
+          cp packaging/com.drumkick.DrumKick.desktop "$APPDIR/usr/share/applications/com.drumkick.DrumKick.desktop"
           cp assets/icon.png "$APPDIR/usr/share/icons/hicolor/256x256/apps/drumkick.png"
+          cp packaging/com.drumkick.DrumKick.metainfo.xml "$APPDIR/usr/share/metainfo/com.drumkick.DrumKick.metainfo.xml"
+          appstreamcli validate --no-net \
+            "$APPDIR/usr/share/metainfo/com.drumkick.DrumKick.metainfo.xml"
           wget -q -O "$TOOLS/linuxdeploy-x86_64.AppImage" \
             https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
           wget -q -O "$TOOLS/appimagetool-x86_64.AppImage" \
@@ -75,7 +79,7 @@ jobs:
           "$TOOLS/linuxdeploy-x86_64.AppImage" \
             --appdir "$APPDIR" \
             --executable "$APPDIR/usr/bin/DrumKick" \
-            --desktop-file "$APPDIR/usr/share/applications/drumkick.desktop" \
+            --desktop-file "$APPDIR/usr/share/applications/com.drumkick.DrumKick.desktop" \
             --icon-file "$APPDIR/usr/share/icons/hicolor/256x256/apps/drumkick.png"
           VERSION="$(sed -n 's/.*JUCE_APPLICATION_VERSION_STRING="\([^"]*\)".*/\1/p' CMakeLists.txt | head -n1)"
           if [ -z "$VERSION" ]; then
@@ -84,12 +88,14 @@ jobs:
           fi
           VERSION="$VERSION" "$TOOLS/appimagetool-x86_64.AppImage" \
             "$APPDIR" "DrumKick-${VERSION}-x86_64.AppImage"
+          tar -czf "DrumKick-${VERSION}-x86_64.AppImage.tar.gz" \
+            "DrumKick-${VERSION}-x86_64.AppImage"
           echo "APPIMAGE_VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - name: Upload AppImage
         uses: actions/upload-artifact@v7
         with:
           name: DrumKick-linux-x64
-          path: DrumKick-${{ env.APPIMAGE_VERSION }}-x86_64.AppImage
+          path: DrumKick-${{ env.APPIMAGE_VERSION }}-x86_64.AppImage.tar.gz
           if-no-files-found: error
           retention-days: 30

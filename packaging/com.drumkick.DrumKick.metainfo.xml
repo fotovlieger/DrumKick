@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.drumkick.DrumKick</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary</project_license>
+  <name>DrumKick</name>
+  <summary>Drum practice and timing monitor</summary>
+  <description>
+    <p>DrumKick listens to MIDI drum hits, plots them on a timeline and metronome grid, and shows how tightly you played.</p>
+    <p>It includes a looping pattern editor with 1/16-note and triplet grids, session storage, and adjustable metronome modes.</p>
+  </description>
+  <launchable type="desktop-id">com.drumkick.DrumKick.desktop</launchable>
+  <url type="homepage">https://github.com/fotovlieger/DrumKick</url>
+  <developer_name>DrumKick</developer_name>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.84" date="2026-12-31"/>
+  </releases>
+</component>

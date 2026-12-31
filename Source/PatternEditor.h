@@ -115,6 +115,10 @@ public:
         repaint();
     }
 
+    void resetZoom() override {
+        fitViewToPattern();
+    }
+
     bool loadPreviousPattern() {
         const auto saved = settings.getValue("lastPattern", "");
 

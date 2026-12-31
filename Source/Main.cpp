@@ -4,7 +4,7 @@
 #include "MainComponent.h"
 
 #ifndef JUCE_APPLICATION_VERSION_STRING
-#define JUCE_APPLICATION_VERSION_STRING "0.1.86"
+#define JUCE_APPLICATION_VERSION_STRING "0.1.87"
 #endif
 
 class DrumKickApplication : public juce::JUCEApplication {
@@ -73,6 +73,17 @@ public:
 
         void closeButtonPressed() override {
             juce::JUCEApplication::getInstance()->systemRequestedQuit();
+        }
+
+        bool keyPressed(const juce::KeyPress& key) override {
+            auto* focused = juce::Component::getCurrentlyFocusedComponent();
+
+            if (mainContent != nullptr
+                && (focused == nullptr
+                    || (focused != mainContent && ! mainContent->isParentOf(focused))))
+                return mainContent->keyPressed(key);
+
+            return juce::DocumentWindow::keyPressed(key);
         }
 
         MainComponent* getMainContent() const { return mainContent; }

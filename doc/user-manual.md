@@ -44,6 +44,8 @@ The main screen is the live timeline:
 2. Set the BPM and, if needed, change the meter in the menu (4/4 or 3/4).
 3. Press **Start**. The button changes to **Stop** and a new take begins.
 4. Play along. Hits appear on the matching drum lane, with timing markers when a pattern is active.
+
+Zoom the timeline with a two-finger touchscreen pinch, Linux touchpad scroll, `+`/`-`, or `Ctrl`/`Cmd` + `+`/`-`. `Ctrl`/`Cmd` + `0` resets the zoom.
 5. Press **Stop** to freeze the take. You can then inspect, zoom and add markers.
 6. Open **Session** to save the take.
 

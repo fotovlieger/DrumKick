@@ -164,6 +164,18 @@ public:
         repaint();
     }
 
+    void zoomIn() {
+        zoomByFactor(getGeometry().getCentreX(), 0.8);
+    }
+
+    void zoomOut() {
+        zoomByFactor(getGeometry().getCentreX(), 1.25);
+    }
+
+    virtual void resetZoom() {
+        setVisibleMs(drumkick::defaultVisibleMs);
+    }
+
     void mouseDown(const juce::MouseEvent& e) override {
         // Touches are keyed by pointer index so multi-touch (pinch) can be
         // tracked independently of the mouse emulation source.

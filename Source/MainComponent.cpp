@@ -296,6 +296,49 @@ void MainComponent::paint(juce::Graphics& g) {
     g.fillAll(juce::Colour(0xff1b1e24));
 }
 
+bool MainComponent::keyPressed(const juce::KeyPress& key) {
+    if (juce::Component::getCurrentlyModalComponent() != nullptr)
+        return false;
+
+    TimelineGraphComponent* target = nullptr;
+
+    if (patternEditor.isVisible())
+        target = &patternEditor;
+    else if (! kitEditor.isVisible() && graph.isVisible())
+        target = &graph;
+
+    if (target == nullptr)
+        return false;
+
+    const auto mods = key.getModifiers();
+    const bool ctrlCmd = mods.isCtrlDown() || mods.isCommandDown();
+    const int keyCode = key.getKeyCode();
+    const auto text = key.getTextCharacter();
+    const bool plus = keyCode == '+' || keyCode == '=' || text == '+'
+                      || text == '=' || keyCode == juce::KeyPress::numberPadAdd;
+    const bool minus = keyCode == '-' || text == '-'
+                       || keyCode == juce::KeyPress::numberPadSubtract;
+    const bool zero = keyCode == '0' || text == '0'
+                      || keyCode == juce::KeyPress::numberPad0;
+
+    if (plus) {
+        target->zoomIn();
+        return true;
+    }
+
+    if (minus) {
+        target->zoomOut();
+        return true;
+    }
+
+    if (ctrlCmd && zero) {
+        target->resetZoom();
+        return true;
+    }
+
+    return false;
+}
+
 void MainComponent::UiRoot::paint(juce::Graphics& g) {
     owner.paintUi(g);
 }

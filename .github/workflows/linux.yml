@@ -81,9 +81,9 @@ jobs:
           cp build-linux/DrumKick_artefacts/Release/DrumKick "$APPDIR/usr/bin/DrumKick"
           cp packaging/com.drumkick.DrumKick.desktop "$APPDIR/usr/share/applications/com.drumkick.DrumKick.desktop"
           cp assets/icon.png "$APPDIR/usr/share/icons/hicolor/256x256/apps/drumkick.png"
-          cp packaging/com.drumkick.DrumKick.metainfo.xml "$APPDIR/usr/share/metainfo/com.drumkick.DrumKick.metainfo.xml"
+          cp packaging/com.drumkick.DrumKick.appdata.xml "$APPDIR/usr/share/metainfo/com.drumkick.DrumKick.appdata.xml"
           appstreamcli validate --no-net \
-            "$APPDIR/usr/share/metainfo/com.drumkick.DrumKick.metainfo.xml"
+            "$APPDIR/usr/share/metainfo/com.drumkick.DrumKick.appdata.xml"
           if [ ! -x "$TOOLS/linuxdeploy-x86_64.AppImage" ]; then
             wget -q -O "$TOOLS/linuxdeploy-x86_64.AppImage" \
               https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage

@@ -528,10 +528,14 @@ private:
         const auto parsed = juce::JSON::parse(json);
         auto* root = parsed.getDynamicObject();
 
+        const int version = static_cast<int>(root != nullptr
+                                                 ? root->getProperty("version")
+                                                 : juce::var());
         if (root == nullptr || root->getProperty("format").toString() != "DrumKickPattern"
-            || static_cast<int>(root->getProperty("version")) != 2)
+            || (version != 1 && version != 2))
             return false;
 
+        const int stepScale = drumkick::patternStepScaleForVersion(version);
         std::vector<drumkick::PatternHit> loadedHits;
 
         if (auto* hitsArray = root->getProperty("hits").getArray()) {
@@ -542,13 +546,16 @@ private:
                     continue;
 
                 const int note = static_cast<int>(obj->getProperty("note"));
-                const int step = static_cast<int>(obj->getProperty("step"));
+                const long long rawStep = static_cast<long long>(obj->getProperty("step"));
+                const long long scaledStep = rawStep * stepScale;
 
                 // Malformed/out-of-range entries are skipped rather than failing
                 // the whole file; duplicate note/step cells are collapsed.
-                if (note < 0 || note >= 128 || step < 0
-                    || step >= drumkick::patternClickStepCapacity)
+                if (note < 0 || note >= 128 || rawStep < 0
+                    || scaledStep >= drumkick::patternClickStepCapacity)
                     continue;
+
+                const int step = static_cast<int>(scaledStep);
 
                 const bool duplicate = std::any_of(
                     loadedHits.begin(), loadedHits.end(),
@@ -577,7 +584,7 @@ private:
                     continue;
 
                 const auto label = obj->getProperty("label").toString();
-                loadedMarkers.push_back({ 0, step * stepMs, label });
+                loadedMarkers.push_back({ 0, step * static_cast<double>(stepScale) * stepMs, label });
             }
         }
 

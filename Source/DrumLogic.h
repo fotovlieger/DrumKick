@@ -41,6 +41,10 @@ namespace drumkick {
     }};
     inline constexpr int defaultPatternGridQuantum = 3;
 
+    inline int patternStepScaleForVersion(int version) {
+        return version == 1 ? 3 : 1;
+    }
+
     inline bool isPatternGridQuantum(int quantum) {
         return std::any_of(patternGridChoices.begin(), patternGridChoices.end(),
                            [quantum](const PatternGridChoice& choice) {

@@ -190,6 +190,8 @@ int main() {
     assert(normalizePatternGridQuantum(99) == defaultPatternGridQuantum);
     assert(std::string(patternGridLabel(2)) == "1/16T");
     assert(std::string(patternGridLabel(8)) == "1/4T");
+    assert(patternStepScaleForVersion(1) == 3);
+    assert(patternStepScaleForVersion(2) == 1);
 
     // Live pattern matching: nearest unused event within +/-100ms.
     {

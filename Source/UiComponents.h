@@ -7,6 +7,8 @@
 
 #include "DrumLogic.h"
 
+inline const juce::Colour accentColour(0xffffc857);
+
 inline juce::Colour noteColour(int note) {
     if (note == 35 || note == 36) return juce::Colour(0xffff4d4d);        // kick
     if (note == 23 || note == 37 || note == 38 || note == 39 || note == 40)
@@ -91,14 +93,14 @@ public:
         const auto shaftEnd = p(-72.0f, 0.0f);
         g.setColour(juce::Colour(0xff101217));
         g.drawLine(tail.x, tail.y, shaftEnd.x, shaftEnd.y, juce::jmax(2.2f, 30.0f * u));
-        g.setColour(juce::Colours::white);
+        g.setColour(accentColour);
         g.drawLine(tail.x, tail.y, shaftEnd.x, shaftEnd.y, juce::jmax(1.2f, 16.0f * u));
 
         juce::Path head;
         addPoly(head, { p(8.0f, 0.0f), p(-104.0f, 38.0f), p(-84.0f, 0.0f), p(-104.0f, -38.0f) });
         g.setColour(juce::Colour(0xff101217));
         g.strokePath(head, juce::PathStrokeType(juce::jmax(1.6f, 14.0f * u)));
-        g.setColour(juce::Colours::white);
+        g.setColour(accentColour);
         g.fillPath(head);
 
         g.setColour(juce::Colour(0xff4db8ff));
@@ -154,7 +156,7 @@ public:
         const float cy = bounds.getCentreY();
         const float bodyW = juce::jmin(iconWidth * 0.85f, bounds.getHeight() * 0.45f);
         const float bodyH = bounds.getHeight() * 0.58f;
-        g.setColour(juce::Colours::white);
+        g.setColour(accentColour);
 
         juce::Path body;
         body.startNewSubPath(cx - bodyW * 0.62f, cy + bodyH * 0.5f);
@@ -180,7 +182,7 @@ public:
                    cx + bodyW * 0.75f, cy + bodyH * 0.5f, 1.6f);
 
         if (modeLabel.isNotEmpty()) {
-            g.setColour(juce::Colours::white);
+            g.setColour(accentColour);
             g.setFont(juce::FontOptions(juce::jmin(16.0f, bounds.getHeight() * 0.6f)));
             g.drawText(modeLabel, bounds.getX() + iconWidth, bounds.getY(),
                        bounds.getWidth() - iconWidth, bounds.getHeight(),
@@ -207,7 +209,7 @@ public:
         const float cy = bounds.getCentreY();
         const float halfW = juce::jmin(bounds.getWidth() * 0.30f, 9.0f);
         const float gap = juce::jmax(3.0f, bounds.getHeight() * 0.14f);
-        g.setColour(juce::Colours::white);
+        g.setColour(accentColour);
 
         for (int i = -1; i <= 1; ++i) {
             const float y = cy + static_cast<float>(i) * gap;
@@ -264,9 +266,9 @@ public:
         g.fillAll(juce::Colours::black.withAlpha(0.55f));
         g.setColour(juce::Colour(0xff1f232b));
         g.fillRoundedRectangle(panel.toFloat(), 8.0f);
-        g.setColour(juce::Colour(0xff3c4454));
+        g.setColour(accentColour);
         g.drawRoundedRectangle(panel.toFloat().reduced(0.5f), 8.0f, 1.0f);
-        g.setColour(juce::Colour(0xffe6eaf0));
+        g.setColour(accentColour);
         g.setFont(17.0f);
         g.drawText("Options", titleArea, juce::Justification::centredLeft);
     }
@@ -351,9 +353,9 @@ public:
         g.fillAll(juce::Colours::black.withAlpha(0.55f));
         g.setColour(juce::Colour(0xff1f232b));
         g.fillRoundedRectangle(panel.toFloat(), 8.0f);
-        g.setColour(juce::Colour(0xff3c4454));
+        g.setColour(accentColour);
         g.drawRoundedRectangle(panel.toFloat().reduced(0.5f), 8.0f, 1.0f);
-        g.setColour(juce::Colour(0xffe6eaf0));
+        g.setColour(accentColour);
         g.setFont(17.0f);
         g.drawText("Session", titleArea, juce::Justification::centredLeft);
     }

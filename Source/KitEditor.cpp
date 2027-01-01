@@ -1,6 +1,8 @@
 // KitEditor core logic, MIDI learn, kit menu and file load/save.
 #include "KitEditor.h"
 
+#include "UiComponents.h"
+
 #include <algorithm>
 #include <memory>
 
@@ -28,7 +30,7 @@ KitEditor::KitEditor(SettingsStore& settingsToUse)
     addAndMakeVisible(addButton);
 
     statusLabel.setFont(juce::FontOptions(12.0f));
-    statusLabel.setColour(juce::Label::textColourId, juce::Colour(0xff9aa3b2));
+    statusLabel.setColour(juce::Label::textColourId, accentColour);
     statusLabel.setJustificationType(juce::Justification::centredLeft);
     addAndMakeVisible(statusLabel);
 
@@ -87,7 +89,7 @@ bool KitEditor::handleMidiNote(int note) {
 
 void KitEditor::paint(juce::Graphics& g) {
     g.fillAll(juce::Colour(0xff15171c));
-    g.setColour(juce::Colour(0xffe6eaf0));
+    g.setColour(accentColour);
     g.setFont(17.0f);
     g.drawText("Drum Kit", titleArea, juce::Justification::centredLeft);
     g.setColour(juce::Colour(0xff30363d));

@@ -134,7 +134,7 @@ namespace {
             g.drawRoundedRectangle(frame, 5.0f, 1.0f);
 
             g.setFont(font);
-            g.setColour(juce::Colour(0xffe6eaf0));
+            g.setColour(accentColour);
             const int textX = juce::roundToInt(boxX + padding);
             const int textY = juce::roundToInt(boxY + padding);
             const int textW = juce::jmax(1, juce::roundToInt(box.textWidth) + 1);
@@ -388,7 +388,7 @@ void HitGraph::paint(juce::Graphics& g) {
                      { gridOriginMs, beatMs, gridBeatsPerBar, barsMode, gridQuantum });
 
     if (lanesScratch.empty()) {
-        g.setColour(juce::Colour(0xff6b7382));
+        g.setColour(accentColour);
         g.setFont(15.0f);
         g.drawText("No drums in kit. Use Kit to add drums.",
                    static_cast<int>(graphX), static_cast<int>(graphTop),
@@ -409,7 +409,7 @@ void HitGraph::paint(juce::Graphics& g) {
         const float y = graphTop + static_cast<float>(row) * rowH;
         g.setColour(juce::Colour(0xff20242c));
         g.drawHorizontalLine(juce::roundToInt(y + rowH * 0.5f), graphX, graphX + graphW);
-        g.setColour(juce::Colour(0xffc3c9d4));
+        g.setColour(accentColour);
         g.setFont(labelFontSize);
         g.drawText(drumkick::kitDrumName(lanesScratch[row]),
                    4, static_cast<int>(y), static_cast<int>(graphX) - 12,
@@ -498,8 +498,8 @@ void HitGraph::paint(juce::Graphics& g) {
                 if (lastTime >= 0.0 && hit.timeMs > lastTime
                     && lastX >= graphX + radius && x <= graphX + graphW - radius)
                     drawIntervalLabel(g, intervalFont, lastX, x, hit.timeMs - lastTime, y,
-                                      radius + 4.0f, juce::Colour(0xff9aa6ba),
-                                      juce::Colour(0xfff2f5fa), beatMsSafe, barsMode, graphX, graphW);
+                                      radius + 4.0f, accentColour,
+                                      accentColour, beatMsSafe, barsMode, graphX, graphW);
 
                 lastTime = hit.timeMs;
                 lastX = x;

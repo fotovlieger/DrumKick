@@ -1,6 +1,8 @@
 // KitList row rendering, note editing and drag-reorder interaction.
 #include "KitEditor.h"
 
+#include "UiComponents.h"
+
 #include <cmath>
 
 KitEditor::KitList::KitList(KitEditor& ownerToUse) : owner(ownerToUse) {
@@ -9,9 +11,9 @@ KitEditor::KitList::KitList(KitEditor& ownerToUse) : owner(ownerToUse) {
     noteEditor.setInputRestrictions(3, "0123456789");
     noteEditor.setIndents(2, 0);
     noteEditor.setColour(juce::TextEditor::backgroundColourId, juce::Colour(0xff181c23));
-    noteEditor.setColour(juce::TextEditor::textColourId, juce::Colour(0xffffffff));
-    noteEditor.setColour(juce::TextEditor::outlineColourId, juce::Colour(0xff4b5362));
-    noteEditor.setColour(juce::TextEditor::focusedOutlineColourId, juce::Colour(0xff6fb6ff));
+    noteEditor.setColour(juce::TextEditor::textColourId, accentColour);
+    noteEditor.setColour(juce::TextEditor::outlineColourId, accentColour);
+    noteEditor.setColour(juce::TextEditor::focusedOutlineColourId, accentColour);
     noteEditor.setColour(juce::TextEditor::highlightColourId, juce::Colour(0xff2e4a6b));
     noteEditor.onReturnKey = [this] { commitNoteEdit(); };
     noteEditor.onEscapeKey = [this] { cancelNoteEdit(); };
@@ -45,7 +47,7 @@ void KitEditor::KitList::paint(juce::Graphics& g) {
     g.fillAll(juce::Colour(0xff15171c));
 
     if (owner.kit.empty()) {
-        g.setColour(juce::Colour(0xff6b7382));
+        g.setColour(accentColour);
         g.setFont(15.0f);
         g.drawText("No drums in kit. Press + to add one.",
                    8, 12, juce::jmax(0, getWidth() - 16), 36,
@@ -71,14 +73,14 @@ void KitEditor::KitList::paint(juce::Graphics& g) {
 
         g.setColour(background);
         g.fillRoundedRectangle(rowArea, 6.0f);
-        g.setColour(learning ? juce::Colour(0xff6fb6ff)
+        g.setColour(learning ? accentColour
                              : (dragging ? juce::Colour(0xff8b93a3) : juce::Colour(0xff30363d)));
         g.drawRoundedRectangle(rowArea, 6.0f, 1.0f);
 
         auto tickBox = tick.withSizeKeepingCentre(18, 18).toFloat();
         g.setColour(enabled ? juce::Colour(0xff2e4a6b) : juce::Colour(0xff252a33));
         g.fillRoundedRectangle(tickBox, 4.0f);
-        g.setColour(enabled ? juce::Colour(0xff6fb6ff) : juce::Colour(0xff4b5362));
+        g.setColour(enabled ? accentColour : accentColour.withAlpha(0.45f));
         g.drawRoundedRectangle(tickBox, 4.0f, 1.2f);
 
         if (enabled) {
@@ -86,7 +88,7 @@ void KitEditor::KitList::paint(juce::Graphics& g) {
             check.startNewSubPath(tickBox.getX() + 3.6f, tickBox.getCentreY());
             check.lineTo(tickBox.getX() + 7.4f, tickBox.getBottom() - 4.4f);
             check.lineTo(tickBox.getRight() - 3.2f, tickBox.getY() + 4.2f);
-            g.setColour(juce::Colour(0xffffffff));
+            g.setColour(accentColour);
             g.strokePath(check, juce::PathStrokeType(2.0f, juce::PathStrokeType::curved,
                                                      juce::PathStrokeType::rounded));
         }
@@ -99,7 +101,7 @@ void KitEditor::KitList::paint(juce::Graphics& g) {
             g.drawLine(cx - 5.0f, cy + static_cast<float>(dy),
                        cx + 5.0f, cy + static_cast<float>(dy), 1.5f);
 
-        g.setColour(enabled ? juce::Colour(0xffe6eaf0) : juce::Colour(0xff6f7785));
+        g.setColour(enabled ? accentColour : accentColour.withAlpha(0.45f));
         g.setFont(14.0f);
         g.drawText(drumkick::kitDrumName(owner.kit[static_cast<size_t>(row)]),
                    name, juce::Justification::centredLeft, true);
@@ -107,9 +109,9 @@ void KitEditor::KitList::paint(juce::Graphics& g) {
         const auto noteArea = note.toFloat();
         g.setColour(juce::Colour(0xff181c23));
         g.fillRoundedRectangle(noteArea, 4.0f);
-        g.setColour(juce::Colour(0xff353c4a));
+        g.setColour(accentColour);
         g.drawRoundedRectangle(noteArea, 4.0f, 1.0f);
-        g.setColour(enabled ? juce::Colour(0xffb8c0cc) : juce::Colour(0xff626a78));
+        g.setColour(enabled ? accentColour : accentColour.withAlpha(0.45f));
         g.setFont(12.0f);
         g.drawText("Note " + juce::String(owner.kit[static_cast<size_t>(row)].note),
                    note, juce::Justification::centred, false);
@@ -117,10 +119,9 @@ void KitEditor::KitList::paint(juce::Graphics& g) {
         const auto learnArea = learn.toFloat();
         g.setColour(learning ? juce::Colour(0xff2e4a6b) : juce::Colour(0xff2b303a));
         g.fillRoundedRectangle(learnArea, 5.0f);
-        g.setColour(learning ? juce::Colour(0xff6fb6ff) : juce::Colour(0xff454d5c));
+        g.setColour(learning || enabled ? accentColour : accentColour.withAlpha(0.45f));
         g.drawRoundedRectangle(learnArea, 5.0f, 1.0f);
-        g.setColour(learning ? juce::Colour(0xffffffff)
-                             : (enabled ? juce::Colour(0xffd4dae4) : juce::Colour(0xff7a8290)));
+        g.setColour(learning || enabled ? accentColour : accentColour.withAlpha(0.45f));
         g.setFont(12.0f);
         g.drawText(learning ? "Press pad..." : "Learn", learn,
                    juce::Justification::centred, false);
@@ -128,9 +129,9 @@ void KitEditor::KitList::paint(juce::Graphics& g) {
         const auto deleteArea = del.toFloat();
         g.setColour(juce::Colour(0xff34272b));
         g.fillRoundedRectangle(deleteArea, 5.0f);
-        g.setColour(juce::Colour(0xff5d3a42));
+        g.setColour(accentColour);
         g.drawRoundedRectangle(deleteArea, 5.0f, 1.0f);
-        g.setColour(enabled ? juce::Colour(0xffffb3b3) : juce::Colour(0xff9c747c));
+        g.setColour(enabled ? accentColour : accentColour.withAlpha(0.45f));
         g.setFont(15.0f);
         g.drawText(juce::String::fromUTF8("\xc3\x97"), del,
                    juce::Justification::centred, false);

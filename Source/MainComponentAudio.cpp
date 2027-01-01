@@ -183,6 +183,8 @@ void MainComponent::setMetronomeMode(drumkick::MetronomeMode mode) {
     metroButton.setModeLabel(drumkick::metronomeModeLabel(mode));
     metroButton.setToggleState(mode != drumkick::MetronomeMode::Off,
                                juce::dontSendNotification);
+    settings.setValue("metronomeMode", static_cast<int>(mode));
+    settings.saveIfNeeded();
 
     if (mode == drumkick::MetronomeMode::Off || graph.isStopped())
         setMetronomeRunning(false);

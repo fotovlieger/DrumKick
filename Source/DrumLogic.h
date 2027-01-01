@@ -91,6 +91,14 @@ namespace drumkick {
         return MetronomeMode::Off;
     }
 
+    inline MetronomeMode normalizeMetronomeMode(int value) {
+        if (value < static_cast<int>(MetronomeMode::Off)
+            || value > static_cast<int>(MetronomeMode::Pattern))
+            return MetronomeMode::Off;
+
+        return static_cast<MetronomeMode>(value);
+    }
+
     inline constexpr int patternClickWordCount = 16;
     inline constexpr int patternClickStepCapacity = patternClickWordCount * 64;
 

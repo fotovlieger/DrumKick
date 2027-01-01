@@ -22,6 +22,19 @@ MainComponent::MainComponent() {
     gridOriginMs = juce::Time::getMillisecondCounterHiRes();
     addAndMakeVisible(uiRoot);
 
+    auto& lookAndFeel = juce::LookAndFeel::getDefaultLookAndFeel();
+    lookAndFeel.setColour(juce::Label::textColourId, accentColour);
+    lookAndFeel.setColour(juce::TextButton::textColourOffId, accentColour);
+    lookAndFeel.setColour(juce::TextButton::textColourOnId, accentColour);
+    lookAndFeel.setColour(juce::ComboBox::outlineColourId, accentColour);
+    lookAndFeel.setColour(juce::Slider::textBoxTextColourId, accentColour);
+    lookAndFeel.setColour(juce::Slider::textBoxOutlineColourId, accentColour);
+    lookAndFeel.setColour(juce::TextEditor::textColourId, accentColour);
+    lookAndFeel.setColour(juce::TextEditor::outlineColourId, accentColour);
+    lookAndFeel.setColour(juce::TextEditor::focusedOutlineColourId, accentColour);
+    lookAndFeel.setColour(juce::PopupMenu::textColourId, accentColour);
+    lookAndFeel.setColour(juce::PopupMenu::headerTextColourId, accentColour);
+
     const auto savedSession = settings.getValue("lastReadSessionFile", "");
 
     if (savedSession.isNotEmpty())
@@ -36,6 +49,8 @@ MainComponent::MainComponent() {
     lastSavedZoom = savedZoom;
     audioTrimMs = juce::jlimit(-100.0, 300.0, settings.getDoubleValue("audioTrimMs", 0.0));
     midiInputDelayMs = juce::jlimit(0.0, 100.0, settings.getDoubleValue("midiInputDelayMs", 0.0));
+    const auto savedMetronomeMode = drumkick::normalizeMetronomeMode(
+        settings.getIntValue("metronomeMode", 0));
 
     if (settings.containsKey("kit")) {
         std::vector<drumkick::KitDrum> loadedKit;
@@ -80,6 +95,8 @@ MainComponent::MainComponent() {
     bpmSlider.setColour(juce::Slider::backgroundColourId, juce::Colour(0xff3c4454));
     bpmSlider.setColour(juce::Slider::trackColourId, juce::Colour(0xff4db8ff));
     bpmSlider.setColour(juce::Slider::thumbColourId, juce::Colour(0xff4db8ff));
+    bpmSlider.setColour(juce::Slider::textBoxTextColourId, accentColour);
+    bpmSlider.setColour(juce::Slider::textBoxOutlineColourId, accentColour);
     bpmSlider.setLookAndFeel(&bpmSliderLookAndFeel);
     uiRoot.addAndMakeVisible(bpmSlider);
     bpmLabel.toFront(false);
@@ -109,10 +126,9 @@ MainComponent::MainComponent() {
         settings.setValue("midiInputDelayMs", midiInputDelayMs);
     };
     midiDelaySlider.onDragEnd = [this] { settings.saveIfNeeded(); };
-
-    metroButton.setModeLabel(drumkick::metronomeModeLabel(drumkick::MetronomeMode::Off));
     metroButton.onClick = [this] { cycleMetronomeMode(); };
     uiRoot.addAndMakeVisible(metroButton);
+    setMetronomeMode(savedMetronomeMode);
 
     startButton.setButtonText("Start");
     startButton.onClick = [this] {
@@ -245,17 +261,17 @@ MainComponent::MainComponent() {
     uiRoot.addChildComponent(kitEditor);
 
     statusLabel.setFont(juce::FontOptions(12.0f));
-    statusLabel.setColour(juce::Label::textColourId, juce::Colour(0xff9aa3b2));
+    statusLabel.setColour(juce::Label::textColourId, accentColour);
     statusLabel.setJustificationType(juce::Justification::centredLeft);
     uiRoot.addAndMakeVisible(statusLabel);
 
     filesLabel.setFont(juce::FontOptions(12.0f));
-    filesLabel.setColour(juce::Label::textColourId, juce::Colour(0xff9aa3b2));
+    filesLabel.setColour(juce::Label::textColourId, accentColour);
     filesLabel.setJustificationType(juce::Justification::centredRight);
     uiRoot.addAndMakeVisible(filesLabel);
 
     timingLabel.setFont(juce::FontOptions(12.0f));
-    timingLabel.setColour(juce::Label::textColourId, juce::Colour(0xff9aa3b2));
+    timingLabel.setColour(juce::Label::textColourId, accentColour);
     timingLabel.setJustificationType(juce::Justification::centredRight);
     timingLabel.setText("Metronome timing: stopped", juce::dontSendNotification);
     uiRoot.addAndMakeVisible(timingLabel);
@@ -276,7 +292,7 @@ MainComponent::MainComponent() {
 
     brandLabel.setText("DrumKick", juce::dontSendNotification);
     brandLabel.setFont(juce::Font(juce::FontOptions(16.0f)).boldened());
-    brandLabel.setColour(juce::Label::textColourId, juce::Colour(0xffe6eaf0));
+    brandLabel.setColour(juce::Label::textColourId, accentColour);
     brandLabel.setJustificationType(juce::Justification::centredLeft);
     brandLabel.setInterceptsMouseClicks(false, false);
     uiRoot.addAndMakeVisible(brandLogo);
@@ -284,7 +300,7 @@ MainComponent::MainComponent() {
 
     versionLabel.setText("v" JUCE_APPLICATION_VERSION_STRING, juce::dontSendNotification);
     versionLabel.setFont(juce::FontOptions(11.0f));
-    versionLabel.setColour(juce::Label::textColourId, juce::Colour(0xff6b7382));
+    versionLabel.setColour(juce::Label::textColourId, accentColour);
     versionLabel.setJustificationType(juce::Justification::centredRight);
     versionLabel.setInterceptsMouseClicks(false, false);
     uiRoot.addAndMakeVisible(versionLabel);
@@ -517,6 +533,7 @@ void MainComponent::resetSettings() {
     gridQuantum = drumkick::defaultPatternGridQuantum;
     gridButton.setButtonText(patternGridButtonLabel(gridQuantum));
     patternEditor.setGridQuantum(gridQuantum);
+    setMetronomeMode(drumkick::MetronomeMode::Off);
     graph.setVisibleMs(drumkick::defaultVisibleMs);
     lastSavedZoom = drumkick::defaultVisibleMs;
     audioTrimMs = 0.0;

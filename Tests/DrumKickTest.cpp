@@ -412,6 +412,9 @@ int main() {
         assert(mode == MetronomeMode::Pattern && std::string(metronomeModeLabel(mode)) == "Pattern");
         mode = nextMetronomeMode(mode);
         assert(mode == MetronomeMode::Off && std::string(metronomeModeLabel(mode)) == "Off");
+        assert(normalizeMetronomeMode(-1) == MetronomeMode::Off);
+        assert(normalizeMetronomeMode(2) == MetronomeMode::Bar);
+        assert(normalizeMetronomeMode(99) == MetronomeMode::Off);
     }
 
     // Pattern clicks cover every measure, collapse simultaneous hits and ignore bad steps.

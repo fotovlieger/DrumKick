@@ -155,7 +155,7 @@ public:
     void paint(juce::Graphics& g) override {
         g.fillAll(juce::Colour(0xff15171c));
 
-        g.setColour(juce::Colour(0xffe6eaf0));
+        g.setColour(accentColour);
         g.setFont(juce::Font(juce::FontOptions(16.0f)).boldened());
         g.drawText("DrumKick", 44, 12, 76, 48, juce::Justification::centredLeft);
 
@@ -184,7 +184,7 @@ public:
         g.drawRect(graphX, graphTop, graphW, graphH, 1.0f);
 
         if (laneCount == 0) {
-            g.setColour(juce::Colour(0xff6b7382));
+            g.setColour(accentColour);
             g.setFont(15.0f);
             g.drawText("No drums in kit", static_cast<int>(graphX), static_cast<int>(graphTop),
                        static_cast<int>(graphW), static_cast<int>(graphH),
@@ -203,7 +203,7 @@ public:
             const float y = graphTop + static_cast<float>(row) * rowH;
             g.setColour(juce::Colour(0xff20242c));
             g.drawHorizontalLine(juce::roundToInt(y + rowH * 0.5f), graphX, graphX + graphW);
-            g.setColour(juce::Colour(0xffc3c9d4));
+            g.setColour(accentColour);
             g.setFont(labelFontSize);
             g.drawText(drumkick::kitDrumName(kit[static_cast<size_t>(row)]),
                        labelX, static_cast<int>(y), labelW,

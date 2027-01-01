@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "DrumLogic.h"
+#include "UiComponents.h"
 
 inline void drawIntervalArrow(juce::Graphics& g, float fromX, float toX, bool pointsLeft, float y) {
     g.drawLine(fromX, y, toX, y, 1.2f);
@@ -283,9 +284,9 @@ public:
 
             g.setColour(selected ? juce::Colour(0xff3a2c12) : juce::Colour(0xff20242c));
             g.fillRoundedRectangle(box, 3.0f);
-            g.setColour(selected ? juce::Colour(0xffffb84d) : juce::Colour(0xff5f6b82));
+            g.setColour(selected ? juce::Colour(0xffffb84d) : accentColour);
             g.drawRoundedRectangle(box, 3.0f, 1.0f);
-            g.setColour(selected ? juce::Colour(0xffffffff) : juce::Colour(0xffe6eaf0));
+            g.setColour(accentColour);
             g.setFont(intervalFont);
             g.drawText(label, box.toNearestInt(), juce::Justification::centred);
         }
@@ -294,8 +295,8 @@ public:
             const float x1 = xForTime(items[i].timeMs);
             const float x2 = xForTime(items[i + 1].timeMs);
             drawIntervalLabel(g, intervalFont, x1, x2, items[i + 1].timeMs - items[i].timeMs,
-                              config.axisY - 8.0f, 4.0f, juce::Colour(0xff9aa6ba),
-                              juce::Colour(0xfff2f5fa), config.beatMs, config.barsMode, graphX,
+                              config.axisY - 8.0f, 4.0f, accentColour,
+                              accentColour, config.beatMs, config.barsMode, graphX,
                               graphW);
         }
 

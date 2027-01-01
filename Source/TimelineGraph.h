@@ -4,6 +4,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 
 #include "DrumLogic.h"
+#include "UiComponents.h"
 
 struct TimelineGridConfig {
     double originMs = 0.0;
@@ -25,10 +26,10 @@ inline void drawTimelineGrid(juce::Graphics& g, const juce::Rectangle<float>& ge
     const int lineTop = juce::roundToInt(graphTop);
     const int lineBottom = juce::roundToInt(axisY);
 
-    const auto colourBarLine = juce::Colour(0xff5f6b82);
-    const auto colourQuarterLine = juce::Colour(0xff3c4454);
-    const auto colourEighthLine = juce::Colour(0xff2a303b);
-    const auto colourSixteenthLine = juce::Colour(0xff232832);
+    const auto colourBarLine = juce::Colour(0xff7c89a3);
+    const auto colourQuarterLine = juce::Colour(0xff55627a);
+    const auto colourEighthLine = juce::Colour(0xff3b4557);
+    const auto colourSixteenthLine = juce::Colour(0xff333c4b);
 
     const auto drawDottedLine = [&](float x, juce::Colour colour) {
         const int xi = juce::roundToInt(x);
@@ -126,7 +127,7 @@ inline void drawTimelineGrid(juce::Graphics& g, const juce::Rectangle<float>& ge
 
                 if (((b % labelStep) + labelStep) % labelStep == 0)
                     drawLabel(x, juce::String(drumkick::displayBarNumber(b)),
-                              juce::Colour(0xffe6eaf0));
+                              accentColour);
             }
         }
     }
@@ -146,7 +147,7 @@ inline void drawTimelineGrid(juce::Graphics& g, const juce::Rectangle<float>& ge
 
                 if (((k % labelStep) + labelStep) % labelStep == 0) {
                     const double seconds = static_cast<double>(k) * tickMs / 1000.0;
-                    drawLabel(x, juce::String(seconds, decimals) + "s", juce::Colour(0xffe6eaf0));
+                    drawLabel(x, juce::String(seconds, decimals) + "s", accentColour);
                 }
             }
         }

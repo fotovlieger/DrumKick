@@ -134,13 +134,16 @@ int main() {
         assert(std::abs(stats.last - 10.0) < 1e-9);
         assert(std::abs(stats.mean - 10.0 / 3.0) < 1e-9);
         assert(std::abs(stats.rmsErrorMs() - 10.0) < 1e-6);
+        assert(std::abs(stats.consistencyMs - std::sqrt(800.0 / 9.0)) < 1e-6);
         stats.prune(6001.0);
         assert(stats.count == 2);
         assert(std::abs(stats.mean) < 1e-9);
         assert(std::abs(stats.rmsErrorMs() - 10.0) < 1e-6);
+        assert(std::abs(stats.consistencyMs - 10.0) < 1e-6);
         stats.prune(8001.0);
         assert(stats.count == 0);
         assert(stats.rmsErrorMs() == 0.0);
+        assert(stats.consistencyMs == 0.0);
         stats.reset();
         assert(stats.count == 0);
         assert(stats.last == 0.0);
@@ -455,12 +458,14 @@ int main() {
         assert(std::abs(stats[0].maxErrorMs - 10.0) < 1e-9);
         assert(std::abs(stats[0].meanErrorMs) < 1e-9);
         assert(std::abs(stats[0].rmsErrorMs - 10.0) < 1e-6);
+        assert(std::abs(stats[0].consistencyMs - 10.0) < 1e-6);
         assert(stats[1].barIndex == 1);
         assert(stats[1].matched == 1);
         assert(stats[1].missed == 0);
         assert(stats[1].extra == 0);
         assert(std::abs(stats[1].meanErrorMs + 20.0) < 1e-9);
         assert(std::abs(stats[1].rmsErrorMs - 20.0) < 1e-6);
+        assert(stats[1].consistencyMs == 0.0);
 
         const auto total = aggregateBarPatternStats(stats);
         assert(total.matched == 3);
@@ -470,6 +475,7 @@ int main() {
         assert(std::abs(total.maxErrorMs - 10.0) < 1e-9);
         assert(std::abs(total.meanErrorMs + 20.0 / 3.0) < 1e-9);
         assert(std::abs(total.rmsErrorMs - std::sqrt(200.0)) < 1e-6);
+        assert(std::abs(total.consistencyMs - std::sqrt(1400.0) / 3.0) < 1e-6);
     }
 
     // 1/48 step scheduler fires once per 1/48 and wraps across the loop.

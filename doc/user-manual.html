@@ -78,8 +78,8 @@ li { margin: 0.3em 0; }
 <li>The timeline scrolls with the live cursor at the right.</li>
 <li>Incoming hits appear on their drum lanes with colored timing bars.</li>
 <li>The active pattern overlay shows expected steps as crosses.</li>
-<li>The graph displays live <strong>mean</strong> and <strong>RMS</strong> timing values.</li>
-<li>The status row shows the latest hit offset, mean, RMS, hit count and latency compensation, for example <code>Hit -16 ms  Mean -8 ms  RMS 27 ms  n=24  comp 40 ms</code>.</li>
+<li>The graph displays the live <strong>consistency</strong> score as the primary bar, with <strong>mean</strong> offset below it.</li>
+<li>The status row shows the latest hit offset, mean, consistency, hit count and latency compensation, for example <code>Hit -16 ms  Mean -8 ms  Cons 9 ms  n=24  comp 40 ms</code>.</li>
 <li>The beat dots and metronome indicator show the current playback position.</li>
 </ul>
 <p>Press <strong>Stop</strong> to freeze the take and inspect the bar statistics before saving it as a session.</p>
@@ -159,7 +159,7 @@ li { margin: 0.3em 0; }
 <li>While running with a pattern, hits are colored and tagged with a vertical timing bar:</li>
 <li>green/yellow: close to the pattern</li>
 <li>orange/red: late, early or missed</li>
-<li>In the stopped view, DrumKick shows bar statistics with <code>min</code>, <code>max</code>, <code>mean</code>, <code>rms</code>, <code>missed</code> and <code>extra</code> values.</li>
+<li>In the stopped view, DrumKick shows bar statistics with <code>min</code>, <code>max</code>, <code>cons</code>, <code>mean</code>, <code>missed</code> and <code>extra</code> values.</li>
 <li>Drag horizontally on a stopped graph to pan. Pinch (or Ctrl+wheel on desktop) to zoom.</li>
 </ul>
 <h2>Sample files</h2>

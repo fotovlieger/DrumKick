@@ -166,6 +166,14 @@ namespace drumkick {
         double timeMs = 0.0;
     };
 
+    inline double centeredConsistencyMs(double sumSquares, double mean, int count) {
+        if (count <= 0)
+            return 0.0;
+
+        const double variance = sumSquares / static_cast<double>(count) - mean * mean;
+        return std::sqrt(std::max(0.0, variance));
+    }
+
     struct BarPatternStats {
         long long barIndex = 0;
         int matched = 0;
@@ -175,6 +183,7 @@ namespace drumkick {
         double maxErrorMs = 0.0;
         double meanErrorMs = 0.0;
         double rmsErrorMs = 0.0;
+        double consistencyMs = 0.0;
     };
 
     inline constexpr double patternMatchWindowMs = 100.0;
@@ -397,6 +406,9 @@ namespace drumkick {
                                    ? std::sqrt(accumulator.sumSquares
                                                / static_cast<double>(accumulator.matched))
                                    : 0.0;
+            stats.consistencyMs = centeredConsistencyMs(accumulator.sumSquares,
+                                                        accumulator.mean,
+                                                        accumulator.matched);
         }
 
         return result;
@@ -439,6 +451,8 @@ namespace drumkick {
                                ? std::sqrt(combinedSumSquares
                                            / static_cast<double>(combinedCount))
                                : 0.0;
+        total.consistencyMs = centeredConsistencyMs(combinedSumSquares, combinedMean,
+                                                    combinedCount);
         return total;
     }
 
@@ -683,6 +697,7 @@ namespace drumkick {
         int count = 0;
         double mean = 0.0;
         double rmsMs = 0.0;
+        double consistencyMs = 0.0;
         double last = 0.0;
     };
 
@@ -697,6 +712,7 @@ namespace drumkick {
         double mean = 0.0;
         double sumSquares = 0.0;
         double rmsMs = 0.0;
+        double consistencyMs = 0.0;
         double last = 0.0;
 
         void reset() {
@@ -705,6 +721,7 @@ namespace drumkick {
             mean = 0.0;
             sumSquares = 0.0;
             rmsMs = 0.0;
+            consistencyMs = 0.0;
             last = 0.0;
         }
 
@@ -721,11 +738,13 @@ namespace drumkick {
             if (count > 0) {
                 mean = totalError / static_cast<double>(count);
                 rmsMs = std::sqrt(sumSquares / static_cast<double>(count));
+                consistencyMs = centeredConsistencyMs(sumSquares, mean, count);
                 last = samples.back().errorMs;
             }
             else {
                 mean = 0.0;
                 rmsMs = 0.0;
+                consistencyMs = 0.0;
                 last = 0.0;
             }
         }
@@ -753,7 +772,7 @@ namespace drumkick {
         }
 
         TimingSummary summary() const {
-            return { count, mean, rmsMs, last };
+            return { count, mean, rmsMs, consistencyMs, last };
         }
     };
 

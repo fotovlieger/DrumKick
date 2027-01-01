@@ -325,13 +325,13 @@ void MainComponent::timerCallback() {
         timingText = "Metronome timing: stopped";
     }
     else if (snapshot.count == 0) {
-        timingText = juce::String("Hit --   Mean --   RMS --   n=0   ") + compText;
+        timingText = juce::String("Hit --   Mean --   Cons --   n=0   ") + compText;
     }
     else {
-        timingText = juce::String::formatted("Hit %+d ms   Mean %+d ms   RMS %d ms   n=%d   ",
+        timingText = juce::String::formatted("Hit %+d ms   Mean %+d ms   Cons %d ms   n=%d   ",
                                              juce::roundToInt(snapshot.last),
                                              juce::roundToInt(snapshot.mean),
-                                             juce::roundToInt(snapshot.rmsMs),
+                                             juce::roundToInt(snapshot.consistencyMs),
                                              snapshot.count)
                      + compText;
     }

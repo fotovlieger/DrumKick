@@ -59,8 +59,8 @@ While a take is running, the main screen becomes a live view:
 - The timeline scrolls with the live cursor at the right.
 - Incoming hits appear on their drum lanes with colored timing bars.
 - The active pattern overlay shows expected steps as crosses.
-- The graph displays live **mean** and **RMS** timing values.
-- The status row shows the latest hit offset, mean, RMS, hit count and latency compensation, for example `Hit -16 ms  Mean -8 ms  RMS 27 ms  n=24  comp 40 ms`.
+- The graph displays the live **consistency** score as the primary bar, with **mean** offset below it.
+- The status row shows the latest hit offset, mean, consistency, hit count and latency compensation, for example `Hit -16 ms  Mean -8 ms  Cons 9 ms  n=24  comp 40 ms`.
 - The beat dots and metronome indicator show the current playback position.
 
 Press **Stop** to freeze the take and inspect the bar statistics before saving it as a session.
@@ -146,7 +146,7 @@ Open the options dialog with the menu button at the top right:
 - While running with a pattern, hits are colored and tagged with a vertical timing bar:
   - green/yellow: close to the pattern
   - orange/red: late, early or missed
-- In the stopped view, DrumKick shows bar statistics with `min`, `max`, `mean`, `rms`, `missed` and `extra` values.
+- In the stopped view, DrumKick shows bar statistics with `min`, `max`, `cons`, `mean`, `missed` and `extra` values.
 - Drag horizontally on a stopped graph to pan. Pinch (or Ctrl+wheel on desktop) to zoom.
 
 ## Sample files

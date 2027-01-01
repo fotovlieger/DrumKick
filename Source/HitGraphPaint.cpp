@@ -106,13 +106,13 @@ namespace {
                 box.lines[0] = juce::String::formatted("min %+d  max %+d ms",
                                                        juce::roundToInt(barStats.minErrorMs),
                                                        juce::roundToInt(barStats.maxErrorMs));
-                box.lines[1] = juce::String::formatted("mean %+d  rms %d ms",
-                                                       juce::roundToInt(barStats.meanErrorMs),
-                                                       juce::roundToInt(barStats.rmsErrorMs));
+                box.lines[1] = juce::String::formatted("cons %d  mean %+d ms",
+                                                       juce::roundToInt(barStats.consistencyMs),
+                                                       juce::roundToInt(barStats.meanErrorMs));
             }
             else {
                 box.lines[0] = "min --  max -- ms";
-                box.lines[1] = "avg --  std -- ms";
+                box.lines[1] = "cons --  mean -- ms";
             }
 
             box.lines[2] = juce::String::formatted("missed %d  extra %d",
@@ -276,20 +276,20 @@ namespace {
             return;
 
         const float scale = geometry.getWidth() / 800.0f;
+        const float consistencyClamped = static_cast<float>(juce::jlimit(0.0, 100.0, stats.consistencyMs));
         const float meanClamped = static_cast<float>(juce::jlimit(-100.0, 100.0, stats.mean));
-        const float rmsClamped = static_cast<float>(juce::jlimit(0.0, 100.0, stats.rmsMs));
+        const float consistencyWidth = consistencyClamped * scale;
         const float meanWidth = std::abs(meanClamped) * scale;
-        const float rmsWidth = rmsClamped * scale;
         const float barHeight = 9.0f;
         const float labelHeight = 22.0f;
         const float rowGap = 9.0f;
         const float top = geometry.getY() + 9.0f;
-        const float meanLabelY = top;
+        const float consistencyLabelY = top;
+        const float consistencyBarY = consistencyLabelY + labelHeight;
+        const float meanLabelY = consistencyBarY + barHeight + rowGap;
         const float meanBarY = meanLabelY + labelHeight;
-        const float rmsLabelY = meanBarY + barHeight + rowGap;
-        const float rmsBarY = rmsLabelY + labelHeight;
+        const auto consistencyColour = timingSeverityColour(stats.consistencyMs);
         const auto meanColour = timingSeverityColour(stats.mean);
-        const auto rmsColour = timingSeverityColour(stats.rmsMs);
         const juce::Font font { juce::FontOptions(18.0f) };
         const auto drawLabel = [&](const juce::String& text, float centreX, float y,
                                    juce::Colour colour) {
@@ -309,19 +309,19 @@ namespace {
         const float meanLabelX = meanLate ? cursorX - meanWidth * 0.5f
                                           : cursorX + meanWidth * 0.5f;
 
+        drawLabel(juce::String::formatted("Consistency %d ms", juce::roundToInt(stats.consistencyMs)),
+                  cursorX + consistencyWidth * 0.5f, consistencyLabelY, consistencyColour);
         drawLabel(juce::String::formatted("mean %+d ms", juce::roundToInt(stats.mean)),
                   meanLabelX, meanLabelY, meanColour);
-        drawLabel(juce::String::formatted("RMS %d ms", juce::roundToInt(stats.rmsMs)),
-                  cursorX + rmsWidth * 0.5f, rmsLabelY, rmsColour);
+
+        if (consistencyWidth > 0.5f) {
+            g.setColour(consistencyColour);
+            g.fillRoundedRectangle(cursorX, consistencyBarY, consistencyWidth, barHeight, 3.0f);
+        }
 
         if (meanWidth > 0.5f) {
             g.setColour(meanColour);
             g.fillRoundedRectangle(meanBarX, meanBarY, meanWidth, barHeight, 3.0f);
-        }
-
-        if (rmsWidth > 0.5f) {
-            g.setColour(rmsColour);
-            g.fillRoundedRectangle(cursorX, rmsBarY, rmsWidth, barHeight, 3.0f);
         }
     }
 }

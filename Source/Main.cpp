@@ -4,7 +4,7 @@
 #include "MainComponent.h"
 
 #ifndef JUCE_APPLICATION_VERSION_STRING
-#define JUCE_APPLICATION_VERSION_STRING "0.1.89"
+#define JUCE_APPLICATION_VERSION_STRING "0.1.92"
 #endif
 
 class DrumKickApplication : public juce::JUCEApplication {

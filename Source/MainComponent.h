@@ -105,6 +105,7 @@ private:
     void applyPatternGridQuantum(int newQuantum);
     void updateWindowTitle();
     void updateFilesLabel();
+    void updateStatusLabel();
     void setMainControlsVisible(bool visible);
     void showPatternEditor(bool shouldShow);
     void showKitEditor(bool shouldShow);
@@ -126,7 +127,9 @@ private:
     juce::TextButton meterButton;
     juce::TextButton axisButton;
     juce::TextButton resetButton;
-    OptionsDialog optionsDialog { meterButton, axisButton, resetButton };
+    juce::Slider audioTrimSlider;
+    juce::Slider midiDelaySlider;
+    OptionsDialog optionsDialog { meterButton, axisButton, resetButton, audioTrimSlider, midiDelaySlider };
     juce::TextButton saveButton;
     juce::TextButton saveAsButton;
     juce::TextButton loadButton;
@@ -150,7 +153,13 @@ private:
 
     double gridOriginMs = 0.0;
     double lastRunStartSeen = 0.0;
+    double lastGridOutputLatencyMs = -1.0;
+    double audioTrimMs = 0.0;
+    double midiInputDelayMs = 0.0;
     double lastSavedZoom = drumkick::defaultVisibleMs;
+    juce::String midiStatusText;
+    bool reportedLatencyKnown = false;
+    bool audioIsBluetooth = false;
     std::vector<drumkick::KitDrum> kit;
     std::vector<drumkick::PatternHit> activePatternHits;
     std::vector<drumkick::PatternEventKey> liveUsedPatternEvents;

@@ -229,21 +229,32 @@ void MainComponent::timerCallback() {
 
     // Output latency is measured on the message thread; storing it atomically
     // lets the audio thread keep running while the UI compensates timestamps.
-    double latencyMs = 0.0;
+    double reportedLatencyMs = 0.0;
+    bool latencyKnown = false;
+    bool bluetoothAudio = false;
 
     if (auto* device = deviceManager.getCurrentAudioDevice()) {
+        const auto deviceName = device->getName();
+        bluetoothAudio = deviceName.containsIgnoreCase("bluetooth")
+                         || deviceName.containsIgnoreCase("a2dp");
         const double sampleRate = device->getCurrentSampleRate();
         const int latencySamples = device->getOutputLatencyInSamples();
 
-        if (sampleRate > 0.0 && latencySamples > 0)
-            latencyMs = juce::jlimit(0.0, 500.0, 1000.0 * latencySamples / sampleRate);
+        if (sampleRate > 0.0 && latencySamples > 0) {
+            reportedLatencyMs = juce::jlimit(0.0, 500.0, 1000.0 * latencySamples / sampleRate);
+            latencyKnown = true;
+        }
     }
 
+    reportedLatencyKnown = latencyKnown;
+    audioIsBluetooth = bluetoothAudio;
+    const double latencyMs = drumkick::compensatedOutputLatencyMs(reportedLatencyMs, audioTrimMs);
     metro.outputLatencyMs.store(latencyMs, std::memory_order_relaxed);
 
     const double runStart = metro.runStartMs.load(std::memory_order_relaxed);
     if (runStart > 0.0 && runStart != lastRunStartSeen) {
         lastRunStartSeen = runStart;
+        lastGridOutputLatencyMs = latencyMs;
         gridOriginMs = runStart + latencyMs;
         resetLiveTiming();
 
@@ -251,6 +262,12 @@ void MainComponent::timerCallback() {
             resetSimulation();
             simAnchorAtRunStart = true;
         }
+    }
+    else if (runStart > 0.0 && ! graph.isStopped()
+             && (lastGridOutputLatencyMs < 0.0
+                 || std::abs(latencyMs - lastGridOutputLatencyMs) >= 0.5)) {
+        lastGridOutputLatencyMs = latencyMs;
+        gridOriginMs = runStart + latencyMs;
     }
 
     updateGraphGrid();
@@ -274,14 +291,15 @@ void MainComponent::timerCallback() {
 
    #if JUCE_ANDROID
     const auto midiStatus = getAndroidMidiStatus();
-    if (statusLabel.getText() != midiStatus)
-        statusLabel.setText(midiStatus, juce::dontSendNotification);
+    if (midiStatusText != midiStatus)
+        midiStatusText = midiStatus;
    #else
     if (--midiRefreshCountdown <= 0) {
         midiRefreshCountdown = 30;
         refreshMidiInputs();
     }
    #endif
+    updateStatusLabel();
 
     drumkick::TimingSummary snapshot;
     {
@@ -291,22 +309,31 @@ void MainComponent::timerCallback() {
     }
     graph.setLiveTimingStats(snapshot);
 
+    juce::String compText;
+
+    if (! reportedLatencyKnown && audioTrimMs == 0.0)
+        compText = "comp ?";
+    else if (! reportedLatencyKnown || audioIsBluetooth)
+        compText = juce::String::formatted("comp ~%d ms?",
+                                           juce::roundToInt(latencyMs));
+    else
+        compText = juce::String::formatted("comp %d ms", juce::roundToInt(latencyMs));
+
     juce::String timingText;
 
     if (graph.isStopped()) {
         timingText = "Metronome timing: stopped";
     }
     else if (snapshot.count == 0) {
-        timingText = juce::String::formatted("Hit --   Mean --   RMS --   n=0   comp %d ms",
-                                             juce::roundToInt(latencyMs));
+        timingText = juce::String("Hit --   Mean --   RMS --   n=0   ") + compText;
     }
     else {
-        timingText = juce::String::formatted("Hit %+d ms   Mean %+d ms   RMS %d ms   n=%d   comp %d ms",
+        timingText = juce::String::formatted("Hit %+d ms   Mean %+d ms   RMS %d ms   n=%d   ",
                                              juce::roundToInt(snapshot.last),
                                              juce::roundToInt(snapshot.mean),
                                              juce::roundToInt(snapshot.rmsMs),
-                                             snapshot.count,
-                                             juce::roundToInt(latencyMs));
+                                             snapshot.count)
+                     + compText;
     }
 
     updateFilesLabel();

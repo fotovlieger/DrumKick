@@ -12,6 +12,10 @@ int main() {
     assert(samplesPerBeat(60.0, 44100.0) == 44100.0);
     assert(samplesPerBeat(5.0, 100.0) == samplesPerBeat(20.0, 100.0));
     assert(samplesPerBeat(1000.0, 100.0) == samplesPerBeat(400.0, 100.0));
+    assert(compensatedOutputLatencyMs(40.0, 0.0) == 40.0);
+    assert(compensatedOutputLatencyMs(40.0, 10.0) == 50.0);
+    assert(compensatedOutputLatencyMs(0.0, -10.0) == 0.0);
+    assert(compensatedOutputLatencyMs(950.0, 100.0) == 1000.0);
 
     assert(drumName(36) == "Bass Drum 1");
     assert(drumName(38) == "Acoustic Snare");

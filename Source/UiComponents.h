@@ -221,11 +221,22 @@ public:
 // The buttons stay owned by MainComponent; ~Component only detaches children.
 class OptionsDialog : public juce::Component {
 public:
-    OptionsDialog(juce::TextButton& meter, juce::TextButton& axis, juce::TextButton& reset)
-        : meterButton(meter), axisButton(axis), resetButton(reset) {
+    OptionsDialog(juce::TextButton& meter, juce::TextButton& axis, juce::TextButton& reset,
+                  juce::Slider& audioTrim, juce::Slider& midiDelay)
+        : meterButton(meter), axisButton(axis), resetButton(reset),
+          audioTrimSlider(audioTrim), midiDelaySlider(midiDelay) {
         addAndMakeVisible(meterButton);
         addAndMakeVisible(axisButton);
         addAndMakeVisible(resetButton);
+        audioTrimLabel.setText("Audio trim", juce::dontSendNotification);
+        midiDelayLabel.setText("MIDI delay", juce::dontSendNotification);
+        for (auto* label : { &audioTrimLabel, &midiDelayLabel }) {
+            label->setFont(juce::FontOptions(14.0f));
+            label->setColour(juce::Label::textColourId, juce::Colour(0xff9aa3b2));
+            addAndMakeVisible(label);
+        }
+        addAndMakeVisible(audioTrimSlider);
+        addAndMakeVisible(midiDelaySlider);
         closeButton.setButtonText("Close");
         closeButton.onClick = [this] { close(); };
         addAndMakeVisible(closeButton);
@@ -262,7 +273,7 @@ public:
 
     void resized() override {
         const int panelWidth = juce::jmin(juce::jmax(240, getWidth() - 40), 360);
-        panel = getLocalBounds().withSizeKeepingCentre(panelWidth, 264);
+        panel = getLocalBounds().withSizeKeepingCentre(panelWidth, 360);
         auto area = panel.reduced(18);
         titleArea = area.removeFromTop(28);
         area.removeFromTop(8);
@@ -275,6 +286,14 @@ public:
         place(meterButton);
         place(axisButton);
         place(resetButton);
+        const auto placeSlider = [&area](juce::Label& label, juce::Slider& slider) {
+            auto row = area.removeFromTop(34);
+            label.setBounds(row.removeFromLeft(96));
+            slider.setBounds(row.reduced(0, 2));
+            area.removeFromTop(4);
+        };
+        placeSlider(audioTrimLabel, audioTrimSlider);
+        placeSlider(midiDelayLabel, midiDelaySlider);
         place(closeButton);
     }
 
@@ -287,6 +306,10 @@ private:
     juce::TextButton& meterButton;
     juce::TextButton& axisButton;
     juce::TextButton& resetButton;
+    juce::Slider& audioTrimSlider;
+    juce::Slider& midiDelaySlider;
+    juce::Label audioTrimLabel;
+    juce::Label midiDelayLabel;
     juce::TextButton closeButton;
     juce::Rectangle<int> panel;
     juce::Rectangle<int> titleArea;

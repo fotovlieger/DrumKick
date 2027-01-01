@@ -509,6 +509,10 @@ namespace drumkick {
         return std::clamp(bpm, 20.0, 400.0);
     }
 
+    inline double compensatedOutputLatencyMs(double reportedLatencyMs, double trimMs) {
+        return std::clamp(reportedLatencyMs + trimMs, 0.0, 1000.0);
+    }
+
     inline double samplesPerBeat(double bpm, double sampleRate) {
         return 60.0 / clampBpm(bpm) * sampleRate;
     }

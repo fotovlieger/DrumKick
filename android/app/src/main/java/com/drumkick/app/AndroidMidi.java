@@ -324,6 +324,7 @@ public final class AndroidMidi
             openConnections.addAll (connections);
 
             final String connectedName = deviceName (device.getInfo());
+            final boolean bluetooth = isBluetooth (device.getInfo());
 
             if (! connectedName.equals (savedDeviceName))
             {
@@ -331,7 +332,7 @@ public final class AndroidMidi
                 saveSavedDevice (connectedName);
             }
 
-            setStatus ("MIDI: " + connectedName);
+            setStatus ("MIDI: " + connectedName + (bluetooth ? " (Bluetooth)" : ""));
         }, handler);
     }
 
@@ -400,6 +401,18 @@ public final class AndroidMidi
         {
             closeQuietly (currentDevice);
             currentDevice = null;
+        }
+    }
+
+    private static boolean isBluetooth (MidiDeviceInfo info)
+    {
+        try
+        {
+            return info.getType() == MidiDeviceInfo.TYPE_BLUETOOTH;
+        }
+        catch (Throwable ignored)
+        {
+            return false;
         }
     }
 

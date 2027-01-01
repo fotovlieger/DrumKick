@@ -34,6 +34,8 @@ MainComponent::MainComponent() {
         settings.getIntValue("gridQuantum", drumkick::defaultPatternGridQuantum));
     const double savedZoom = drumkick::clampVisibleMs(settings.getDoubleValue("zoom", drumkick::defaultVisibleMs));
     lastSavedZoom = savedZoom;
+    audioTrimMs = juce::jlimit(-100.0, 300.0, settings.getDoubleValue("audioTrimMs", 0.0));
+    midiInputDelayMs = juce::jlimit(0.0, 100.0, settings.getDoubleValue("midiInputDelayMs", 0.0));
 
     if (settings.containsKey("kit")) {
         std::vector<drumkick::KitDrum> loadedKit;
@@ -81,6 +83,32 @@ MainComponent::MainComponent() {
     bpmSlider.setLookAndFeel(&bpmSliderLookAndFeel);
     uiRoot.addAndMakeVisible(bpmSlider);
     bpmLabel.toFront(false);
+
+    const auto configureOffsetSlider = [](juce::Slider& slider, double minimum, double maximum,
+                                           double value) {
+        slider.setSliderStyle(juce::Slider::LinearHorizontal);
+        slider.setTextBoxStyle(juce::Slider::TextBoxRight, false, 64, 22);
+        slider.setRange(minimum, maximum, 1.0);
+        slider.setNumDecimalPlacesToDisplay(0);
+        slider.setTextValueSuffix(" ms");
+        slider.setValue(value, juce::dontSendNotification);
+        slider.setColour(juce::Slider::backgroundColourId, juce::Colour(0xff3c4454));
+        slider.setColour(juce::Slider::trackColourId, juce::Colour(0xff4db8ff));
+        slider.setColour(juce::Slider::thumbColourId, juce::Colour(0xff4db8ff));
+        slider.setColour(juce::Slider::textBoxTextColourId, juce::Colour(0xffe6eaf0));
+    };
+    configureOffsetSlider(audioTrimSlider, -100.0, 300.0, audioTrimMs);
+    configureOffsetSlider(midiDelaySlider, 0.0, 100.0, midiInputDelayMs);
+    audioTrimSlider.onValueChange = [this] {
+        audioTrimMs = audioTrimSlider.getValue();
+        settings.setValue("audioTrimMs", audioTrimMs);
+    };
+    audioTrimSlider.onDragEnd = [this] { settings.saveIfNeeded(); };
+    midiDelaySlider.onValueChange = [this] {
+        midiInputDelayMs = midiDelaySlider.getValue();
+        settings.setValue("midiInputDelayMs", midiInputDelayMs);
+    };
+    midiDelaySlider.onDragEnd = [this] { settings.saveIfNeeded(); };
 
     metroButton.setModeLabel(drumkick::metronomeModeLabel(drumkick::MetronomeMode::Off));
     metroButton.onClick = [this] { cycleMetronomeMode(); };
@@ -262,10 +290,11 @@ MainComponent::MainComponent() {
     uiRoot.addAndMakeVisible(versionLabel);
 
    #if JUCE_ANDROID
-    statusLabel.setText(getAndroidMidiStatus(), juce::dontSendNotification);
+    midiStatusText = getAndroidMidiStatus();
    #else
-    statusLabel.setText("No MIDI input - connect drumkit", juce::dontSendNotification);
+    midiStatusText = "No MIDI input - connect drumkit";
    #endif
+    updateStatusLabel();
 
     updateFilesLabel();
 
@@ -490,6 +519,10 @@ void MainComponent::resetSettings() {
     patternEditor.setGridQuantum(gridQuantum);
     graph.setVisibleMs(drumkick::defaultVisibleMs);
     lastSavedZoom = drumkick::defaultVisibleMs;
+    audioTrimMs = 0.0;
+    midiInputDelayMs = 0.0;
+    audioTrimSlider.setValue(0.0, juce::dontSendNotification);
+    midiDelaySlider.setValue(0.0, juce::dontSendNotification);
     applyKit(drumkick::defaultKit());
 
     settings.setValue("bpm", 120.0);
@@ -497,6 +530,8 @@ void MainComponent::resetSettings() {
     settings.setValue("bars", true);
     settings.setValue("gridQuantum", gridQuantum);
     settings.setValue("zoom", drumkick::defaultVisibleMs);
+    settings.setValue("audioTrimMs", 0.0);
+    settings.setValue("midiInputDelayMs", 0.0);
     settings.saveIfNeeded();
 
    #if JUCE_ANDROID
@@ -683,6 +718,26 @@ void MainComponent::updateFilesLabel() {
 
     if (filesLabel.getText() != text)
         filesLabel.setText(text, juce::dontSendNotification);
+}
+
+void MainComponent::updateStatusLabel() {
+    juce::String text = midiStatusText;
+    juce::StringArray warnings;
+
+    if (! reportedLatencyKnown)
+        warnings.add("Audio latency unknown");
+
+    if (audioIsBluetooth)
+        warnings.add("Bluetooth audio: latency variable");
+
+    if (midiStatusText.containsIgnoreCase("bluetooth"))
+        warnings.add("Bluetooth MIDI: latency variable");
+
+    if (! warnings.isEmpty())
+        text += " | " + warnings.joinIntoString(" | ");
+
+    if (statusLabel.getText() != text)
+        statusLabel.setText(text, juce::dontSendNotification);
 }
 
 void MainComponent::updateGraphGrid() {

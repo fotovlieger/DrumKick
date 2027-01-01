@@ -12,7 +12,7 @@ void MainComponent::handleIncomingMidiMessage(juce::MidiInput*, const juce::Midi
 void MainComponent::drainPendingMidiHits() {
     // MIDI threads only queue timestamped hits; all UI work happens here.
     for (const auto& hit : takePendingMidiHits())
-        handleIncomingNote(hit.note, hit.timeMs);
+        handleIncomingNote(hit.note, hit.timeMs - midiInputDelayMs);
 }
 
 void MainComponent::handleIncomingNote(int note, double hitMs) {
@@ -195,9 +195,8 @@ void MainComponent::refreshMidiInputs() {
     for (const auto& open : midiInputs)
         names.add(open.name);
 
-    const auto text = names.isEmpty()
-                          ? juce::String("No MIDI input - connect drumkit")
-                          : juce::String("MIDI: ") + names.joinIntoString(", ");
-    if (statusLabel.getText() != text)
-        statusLabel.setText(text, juce::dontSendNotification);
+    midiStatusText = names.isEmpty()
+                         ? juce::String("No MIDI input - connect drumkit")
+                         : juce::String("MIDI: ") + names.joinIntoString(", ");
+    updateStatusLabel();
 }

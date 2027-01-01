@@ -444,6 +444,47 @@ namespace drumkick {
 
     inline constexpr int midiHitQueueCapacity = 4096;
 
+    class MidiServiceClock {
+    public:
+        double estimateEventMs(double receiptMs, double serviceMs) {
+            if (! std::isfinite(receiptMs) || ! std::isfinite(serviceMs) || serviceMs <= 0.0)
+                return receiptMs;
+
+            const double diff = receiptMs - serviceMs;
+
+            if (! std::isfinite(diff))
+                return receiptMs;
+
+            offsets[static_cast<size_t>(writeIndex)] = diff;
+            writeIndex = (writeIndex + 1) % capacity;
+
+            if (count < capacity)
+                ++count;
+
+            double minOffset = offsets[0];
+
+            for (int i = 1; i < count; ++i)
+                minOffset = std::min(minOffset, offsets[static_cast<size_t>(i)]);
+
+            const double eventMs = serviceMs + minOffset;
+
+            if (receiptMs - eventMs > 1000.0) {
+                offsets[0] = diff;
+                count = 1;
+                writeIndex = 1;
+                return receiptMs;
+            }
+
+            return std::min(eventMs, receiptMs);
+        }
+
+    private:
+        static constexpr int capacity = 64;
+        std::array<double, static_cast<size_t>(capacity)> offsets {};
+        int count = 0;
+        int writeIndex = 0;
+    };
+
     class MidiHitQueue {
     public:
         void push(int note, double timeMs) {

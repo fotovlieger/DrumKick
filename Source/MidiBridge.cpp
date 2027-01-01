@@ -10,19 +10,26 @@ namespace {
  #include <juce_core/native/juce_JNIHelpers_android.h>
 
 namespace {
+    drumkick::MidiServiceClock midiServiceClock;
+    juce::SpinLock midiServiceClockLock;
     juce::SpinLock androidMidiLock;
     juce::String androidMidiStatus { "No MIDI input - connect drumkit" };
 }
 
 extern "C"
 {
-    JNIEXPORT void JNICALL Java_com_drumkick_app_AndroidMidi_nativeNoteOn (JNIEnv*, jclass, jint note, jint velocity) {
+    JNIEXPORT void JNICALL Java_com_drumkick_app_AndroidMidi_nativeNoteOn (JNIEnv*, jclass, jint note,
+                                                                           jint velocity, jlong timestampNanos) {
         // Velocity is not used yet; hits are characterised only by timing.
         juce::ignoreUnused(velocity);
 
-        // The MIDI service's onSend timestamp is offset from the monotonic clock on this
-        // device (hundreds of ms), so stamp at receipt instead.
-        const double hitMs = juce::Time::getMillisecondCounterHiRes();
+        const double receiptMs = juce::Time::getMillisecondCounterHiRes();
+        const double serviceMs = static_cast<double>(timestampNanos) / 1000000.0;
+        double hitMs = receiptMs;
+        {
+            const juce::SpinLock::ScopedLockType lock(midiServiceClockLock);
+            hitMs = midiServiceClock.estimateEventMs(receiptMs, serviceMs);
+        }
         queueMidiHit(static_cast<int>(note), hitMs);
     }
 

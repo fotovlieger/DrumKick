@@ -225,6 +225,20 @@ int main() {
                                          key, errorMs, eventTimeMs));
     }
 
+    // Service timestamps with a clock offset remove dispatch jitter.
+    {
+        MidiServiceClock clock;
+        const double offsetMs = 500.0;
+        const double first = clock.estimateEventMs(1000.0, 1000.0 - offsetMs - 2.0);
+        assert(std::abs(first - 1000.0) < 1e-9);
+        const double second = clock.estimateEventMs(1500.0, 1500.0 - offsetMs - 10.0);
+        assert(std::abs(second - 1492.0) < 1e-9);
+        const double third = clock.estimateEventMs(2000.0, 2000.0 - offsetMs - 2.0);
+        assert(std::abs(third - 2000.0) < 1e-9);
+        assert(clock.estimateEventMs(2500.0, 0.0) == 2500.0);
+        assert(clock.estimateEventMs(5000.0, 2000.0) == 5000.0);
+    }
+
     // MIDI hit queue preserves receipt timestamps and drops oldest entries when full.
     {
         MidiHitQueue queue;

@@ -30,7 +30,7 @@ public final class AndroidMidi
     private static File settingsFile;
     private static String savedDeviceName;
 
-    private static native void nativeNoteOn (int note, int velocity);
+    private static native void nativeNoteOn (int note, int velocity, long timestamp);
     private static native void nativeStatus (String status);
 
     private static final class PortConnection
@@ -113,7 +113,7 @@ public final class AndroidMidi
                     if (dataCount == expected)
                     {
                         if (type == 0x90 && data[1] > 0)
-                            nativeNoteOn (data[0], data[1]);
+                            nativeNoteOn (data[0], data[1], timestamp);
 
                         dataCount = 0;
                     }

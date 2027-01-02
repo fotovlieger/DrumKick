@@ -7,6 +7,7 @@
 
 #include "DrumLogic.h"
 #include "FileLibrary.h"
+#include "SessionFormat.h"
 #include "SettingsStore.h"
 #include "TimelineGraph.h"
 #include "TimelineMarkers.h"
@@ -433,18 +434,31 @@ private:
     }
 
     void deleteBeforeMarker(int index) {
+        deleteMarkerSide(index, true);
+    }
+
+    void deleteAfterMarker(int index) {
+        deleteMarkerSide(index, false);
+    }
+
+    void deleteMarkerSide(int index, bool before) {
         if (index < 0 || index >= markers.count())
             return;
 
         const double markerTime = markers.at(static_cast<size_t>(index)).timeMs;
         const size_t oldSize = hits.size();
         hits.erase(std::remove_if(hits.begin(), hits.end(),
-                                  [this, markerTime](const drumkick::PatternHit& hit) {
-                                      return drumkick::patternStepToTimeMs(hit.step, 0.0, gridBeatMs)
-                                             < markerTime;
-                                  }),
+                                   [this, markerTime, before](const drumkick::PatternHit& hit) {
+                                       const double hitTime = drumkick::patternStepToTimeMs(
+                                           hit.step, 0.0, gridBeatMs);
+                                       return before ? hitTime < markerTime : hitTime > markerTime;
+                                   }),
                    hits.end());
-        markers.eraseBefore(index);
+
+        if (before)
+            markers.eraseBefore(index);
+        else
+            markers.eraseAfter(index);
 
         markDirty();
 
@@ -452,24 +466,15 @@ private:
             onHitsChanged();
     }
 
-    void deleteAfterMarker(int index) {
-        if (index < 0 || index >= markers.count())
-            return;
+    static void addHitIfNew(std::vector<drumkick::PatternHit>& list, int note, int step) {
+        const bool duplicate = std::any_of(
+            list.begin(), list.end(),
+            [note, step](const drumkick::PatternHit& hit) {
+                return hit.note == note && hit.step == step;
+            });
 
-        const double markerTime = markers.at(static_cast<size_t>(index)).timeMs;
-        const size_t oldSize = hits.size();
-        hits.erase(std::remove_if(hits.begin(), hits.end(),
-                                  [this, markerTime](const drumkick::PatternHit& hit) {
-                                      return drumkick::patternStepToTimeMs(hit.step, 0.0, gridBeatMs)
-                                             > markerTime;
-                                  }),
-                   hits.end());
-        markers.eraseAfter(index);
-
-        markDirty();
-
-        if (hits.size() != oldSize && onHitsChanged)
-            onHitsChanged();
+        if (! duplicate)
+            list.push_back({ note, step });
     }
 
     void fitViewToPattern() {
@@ -527,14 +532,15 @@ private:
     }
 
     bool loadPattern(const juce::String& json) {
-        const auto parsed = juce::JSON::parse(json);
+        const auto parsed = drumkick::parseFormattedJson(json, "DrumKickPattern");
         auto* root = parsed.getDynamicObject();
 
-        const int version = static_cast<int>(root != nullptr
-                                                 ? root->getProperty("version")
-                                                 : juce::var());
-        if (root == nullptr || root->getProperty("format").toString() != "DrumKickPattern"
-            || (version != 1 && version != 2))
+        if (root == nullptr)
+            return false;
+
+        const int version = static_cast<int>(root->getProperty("version"));
+
+        if (version != 1 && version != 2)
             return false;
 
         const int stepScale = drumkick::patternStepScaleForVersion(version);
@@ -557,15 +563,7 @@ private:
                     || scaledStep >= drumkick::patternClickStepCapacity)
                     continue;
 
-                const int step = static_cast<int>(scaledStep);
-
-                const bool duplicate = std::any_of(
-                    loadedHits.begin(), loadedHits.end(),
-                    [note, step](const drumkick::PatternHit& hit) {
-                        return hit.note == note && hit.step == step;
-                    });
-                if (! duplicate)
-                    loadedHits.push_back({ note, step });
+                addHitIfNew(loadedHits, note, static_cast<int>(scaledStep));
             }
         }
 
@@ -614,10 +612,10 @@ private:
     }
 
     bool importSession(const juce::String& json) {
-        const auto parsed = juce::JSON::parse(json);
+        const auto parsed = drumkick::parseFormattedJson(json, "DrumKickSession");
         auto* root = parsed.getDynamicObject();
 
-        if (root == nullptr || root->getProperty("format").toString() != "DrumKickSession")
+        if (root == nullptr)
             return false;
 
         const auto bpmVar = root->getProperty("bpm");
@@ -626,38 +624,18 @@ private:
         const double beatMs = 60000.0 / bpm;
         std::vector<drumkick::PatternHit> importedHits;
 
-        if (auto* notesArray = root->getProperty("notes").getArray()) {
-            for (const auto& item : *notesArray) {
-                auto* obj = item.getDynamicObject();
+        for (const auto& note : drumkick::parseSessionNoteList(*root)) {
+            const int step = drumkick::patternSnapStep(
+                drumkick::patternStepAtTimeMs(note.timeMs, 0.0, beatMs), gridQuantum);
 
-                if (obj == nullptr)
-                    continue;
+            if (step < 0 || step >= drumkick::patternClickStepCapacity)
+                continue;
 
-                const int note = static_cast<int>(obj->getProperty("note"));
-                const auto timeVar = obj->getProperty("time");
-                const double relTimeMs = static_cast<double>(timeVar);
-
-                if (note < 0 || note >= 128 || timeVar.isVoid() || ! std::isfinite(relTimeMs))
-                    continue;
-
-                const int step = drumkick::patternSnapStep(
-                    drumkick::patternStepAtTimeMs(relTimeMs, 0.0, beatMs), gridQuantum);
-
-                if (step < 0 || step >= drumkick::patternClickStepCapacity)
-                    continue;
-
-                const bool duplicate = std::any_of(
-                    importedHits.begin(), importedHits.end(),
-                    [note, step](const drumkick::PatternHit& hit) {
-                        return hit.note == note && hit.step == step;
-                    });
-
-                if (! duplicate)
-                    importedHits.push_back({ note, step });
-            }
+            addHitIfNew(importedHits, note.note, step);
         }
 
         hits = std::move(importedHits);
+        markers.clear();
         currentFile = {};
         dirty = true;
         persistPreviousPattern();
@@ -709,7 +687,6 @@ private:
     }
 
     void chooseImportSessionFile() {
-        clearPattern();
         juce::Component::SafePointer<PatternEditor> safeThis(this);
         drumkick::chooseLibraryFile(
             settings, "Sessions", false, {}, ".drumsess", this, fileChooser,

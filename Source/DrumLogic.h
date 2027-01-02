@@ -704,7 +704,6 @@ namespace drumkick {
     struct TimingSummary {
         int count = 0;
         double mean = 0.0;
-        double rmsMs = 0.0;
         double consistencyMs = 0.0;
         double last = 0.0;
     };
@@ -719,7 +718,6 @@ namespace drumkick {
         int count = 0;
         double mean = 0.0;
         double sumSquares = 0.0;
-        double rmsMs = 0.0;
         double consistencyMs = 0.0;
         double last = 0.0;
 
@@ -728,7 +726,6 @@ namespace drumkick {
             count = 0;
             mean = 0.0;
             sumSquares = 0.0;
-            rmsMs = 0.0;
             consistencyMs = 0.0;
             last = 0.0;
         }
@@ -745,13 +742,11 @@ namespace drumkick {
 
             if (count > 0) {
                 mean = totalError / static_cast<double>(count);
-                rmsMs = std::sqrt(sumSquares / static_cast<double>(count));
                 consistencyMs = centeredConsistencyMs(sumSquares, mean, count);
                 last = samples.back().errorMs;
             }
             else {
                 mean = 0.0;
-                rmsMs = 0.0;
                 consistencyMs = 0.0;
                 last = 0.0;
             }
@@ -759,7 +754,12 @@ namespace drumkick {
 
         void add(double offsetMs, double timestampMs) {
             samples.push_back({ timestampMs, offsetMs });
-            recompute();
+            ++count;
+            const double delta = offsetMs - mean;
+            mean += delta / static_cast<double>(count);
+            sumSquares += offsetMs * offsetMs;
+            consistencyMs = centeredConsistencyMs(sumSquares, mean, count);
+            last = offsetMs;
         }
 
         void prune(double nowMs, double windowMs = liveTimingWindowMs) {
@@ -776,11 +776,11 @@ namespace drumkick {
         }
 
         double rmsErrorMs() const {
-            return rmsMs;
+            return count > 0 ? std::sqrt(sumSquares / static_cast<double>(count)) : 0.0;
         }
 
         TimingSummary summary() const {
-            return { count, mean, rmsMs, consistencyMs, last };
+            return { count, mean, consistencyMs, last };
         }
     };
 

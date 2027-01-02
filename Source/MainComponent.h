@@ -16,6 +16,10 @@
 #include "SettingsStore.h"
 #include "UiComponents.h"
 
+#ifndef JUCE_APPLICATION_VERSION_STRING
+#define JUCE_APPLICATION_VERSION_STRING "0.2.1"
+#endif
+
 struct MetroState {
     // Shared between the message thread (UI/metrics) and the audio thread.
     // Pattern clicks are mirrored from PatternEditor as a bitset so the audio
@@ -111,6 +115,7 @@ private:
     void updateFilesLabel();
     void updateStatusLabel();
     void setMainControlsVisible(bool visible);
+    void showEditorOverlay(juce::Component& editor, bool shouldShow);
     void showPatternEditor(bool shouldShow);
     void showKitEditor(bool shouldShow);
     void paintUi(juce::Graphics& g);

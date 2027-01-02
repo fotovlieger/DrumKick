@@ -1,6 +1,8 @@
 // HitGraph core logic: session serialization, markers and trimming operations.
 #include "HitGraph.h"
 
+#include "SessionFormat.h"
+
 #include <algorithm>
 #include <limits>
 
@@ -47,10 +49,10 @@ juce::String HitGraph::serializeSession(double bpm, int meter, bool bars) const 
 }
 
 bool HitGraph::loadSession(const juce::String& json, double& bpmOut, int& meterOut, bool& barsOut) {
-    const auto parsed = juce::JSON::parse(json);
+    const auto parsed = drumkick::parseFormattedJson(json, "DrumKickSession");
     auto* root = parsed.getDynamicObject();
 
-    if (root == nullptr || root->getProperty("format").toString() != "DrumKickSession")
+    if (root == nullptr)
         return false;
 
     const auto bpmVar = root->getProperty("bpm");
@@ -61,30 +63,11 @@ bool HitGraph::loadSession(const juce::String& json, double& bpmOut, int& meterO
     meterOut = (! meterVar.isVoid() && static_cast<int>(meterVar) == 3) ? 3 : 4;
     barsOut = barsVar.isVoid() ? true : static_cast<bool>(barsVar);
 
-    struct LoadedHit {
-        int note;
-        double relTimeMs;
-    };
-
-    std::vector<LoadedHit> loadedHits;
+    const auto loadedHits = drumkick::parseSessionNoteList(*root);
     double maxRel = 0.0;
 
-    if (auto* notesArray = root->getProperty("notes").getArray()) {
-        for (const auto& item : *notesArray) {
-            auto* obj = item.getDynamicObject();
-
-            if (obj == nullptr)
-                continue;
-
-            const int note = static_cast<int>(obj->getProperty("note"));
-            const double rel = static_cast<double>(obj->getProperty("time"));
-
-            if (note >= 0 && note < 128) {
-                loadedHits.push_back({ note, rel });
-                maxRel = juce::jmax(maxRel, rel);
-            }
-        }
-    }
+    for (const auto& hit : loadedHits)
+        maxRel = juce::jmax(maxRel, hit.timeMs);
 
     std::vector<MarkerTrack::Marker> loadedMarkers;
 
@@ -121,7 +104,7 @@ bool HitGraph::loadSession(const juce::String& json, double& bpmOut, int& meterO
         hits.clear();
 
         for (const auto& loaded : loadedHits)
-            hits.push_back({ loaded.note, newOrigin + loaded.relTimeMs });
+            hits.push_back({ loaded.note, newOrigin + loaded.timeMs });
 
         std::sort(hits.begin(), hits.end(),
                   [](const Hit& a, const Hit& b) { return a.timeMs < b.timeMs; });
@@ -140,19 +123,32 @@ bool HitGraph::loadSession(const juce::String& json, double& bpmOut, int& meterO
     return true;
 }
 
-void HitGraph::deleteBefore(int index) {
+bool HitGraph::eraseMarkerSide(int index, bool before) {
     if (index < 0 || index >= markers.count())
-        return;
+        return false;
 
     const double markerTime = markers.at(static_cast<size_t>(index)).timeMs;
     {
         const juce::SpinLock::ScopedLockType lock(hitLock);
         hits.erase(std::remove_if(hits.begin(), hits.end(),
-                                  [markerTime](const Hit& hit) { return hit.timeMs < markerTime; }),
+                                  [markerTime, before](const Hit& hit) {
+                                      return before ? hit.timeMs < markerTime
+                                                    : hit.timeMs > markerTime;
+                                  }),
                    hits.end());
     }
 
-    markers.eraseBefore(index);
+    if (before)
+        markers.eraseBefore(index);
+    else
+        markers.eraseAfter(index);
+
+    return true;
+}
+
+void HitGraph::deleteBefore(int index) {
+    if (! eraseMarkerSide(index, true))
+        return;
 
     // The old origin was probably one of the deleted events; recompute it from
     // the earliest remaining hit/marker so the grid stays attached to content.
@@ -178,18 +174,9 @@ void HitGraph::deleteBefore(int index) {
 }
 
 void HitGraph::deleteAfter(int index) {
-    if (index < 0 || index >= markers.count())
+    if (! eraseMarkerSide(index, false))
         return;
 
-    const double markerTime = markers.at(static_cast<size_t>(index)).timeMs;
-    {
-        const juce::SpinLock::ScopedLockType lock(hitLock);
-        hits.erase(std::remove_if(hits.begin(), hits.end(),
-                                  [markerTime](const Hit& hit) { return hit.timeMs > markerTime; }),
-                   hits.end());
-    }
-
-    markers.eraseAfter(index);
     repaint();
 }
 

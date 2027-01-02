@@ -17,6 +17,7 @@ inline const juce::Colour appBackgroundColour(0xff1e232b);
 inline const juce::Colour panelBackgroundColour(0xff242a34);
 inline const juce::Colour controlBackgroundColour(0xff2c3440);
 inline const juce::Colour graphBackgroundColour(0xff1b1f27);
+inline const juce::Colour sliderAccentColour(0xff4db8ff);
 
 inline juce::Colour noteColour(int note) {
     if (note == 35 || note == 36) return juce::Colour(0xffff4d4d);        // kick
@@ -71,6 +72,14 @@ inline void styleDangerButton(juce::TextButton& button) {
     button.setColour(juce::TextButton::textColourOffId, dangerColour);
     button.setColour(juce::TextButton::textColourOnId, dangerColour);
     button.setColour(juce::ComboBox::outlineColourId, dangerColour.withAlpha(0.55f));
+}
+
+inline void styleGraphSlider(juce::Slider& slider) {
+    slider.setColour(juce::Slider::backgroundColourId, borderColour);
+    slider.setColour(juce::Slider::trackColourId, sliderAccentColour);
+    slider.setColour(juce::Slider::thumbColourId, sliderAccentColour);
+    slider.setColour(juce::Slider::textBoxTextColourId, textColour);
+    slider.setColour(juce::Slider::textBoxOutlineColourId, borderColour);
 }
 
 class BrandLogo : public juce::Component {
@@ -239,10 +248,56 @@ public:
     }
 };
 
+class ModalPanel : public juce::Component {
+public:
+    void open(juce::Component& owner) {
+        setBounds(owner.getLocalBounds());
+        setVisible(true);
+        toFront(true);
+        juce::Component::SafePointer<ModalPanel> safeThis(this);
+        enterModalState(true,
+                        juce::ModalCallbackFunction::create([safeThis](int) {
+                            if (safeThis != nullptr) {
+                                safeThis->setVisible(false);
+                                safeThis->onDismissed();
+                            }
+                        }),
+                        false);
+    }
+
+    void close() {
+        exitModalState(0);
+        setVisible(false);
+    }
+
+    void paint(juce::Graphics& g) override {
+        g.fillAll(juce::Colours::black.withAlpha(0.55f));
+        g.setColour(panelBackgroundColour);
+        g.fillRoundedRectangle(panel.toFloat(), 8.0f);
+        g.setColour(borderColour);
+        g.drawRoundedRectangle(panel.toFloat().reduced(0.5f), 8.0f, 1.0f);
+        g.setColour(textColour);
+        g.setFont(juce::Font(juce::FontOptions(17.0f)).boldened());
+        g.drawText(title, titleArea, juce::Justification::centredLeft);
+    }
+
+    void mouseDown(const juce::MouseEvent& e) override {
+        if (! panel.contains(e.getPosition()))
+            close();
+    }
+
+protected:
+    virtual void onDismissed() {}
+
+    juce::String title;
+    juce::Rectangle<int> panel;
+    juce::Rectangle<int> titleArea;
+};
+
 // Modal overlay that re-parents and lays out the main component's existing
 // meter/axis/reset buttons, so changes apply to the live UI underneath.
 // The buttons stay owned by MainComponent; ~Component only detaches children.
-class OptionsDialog : public juce::Component {
+class OptionsDialog : public ModalPanel {
 public:
     OptionsDialog(juce::TextButton& meter, juce::TextButton& axis, juce::TextButton& reset,
                   juce::TextButton& grid, juce::TextButton& folder, juce::Label& folderPath,
@@ -250,6 +305,7 @@ public:
         : meterButton(meter), axisButton(axis), resetButton(reset), gridButton(grid),
           folderButton(folder), folderLabel(folderPath),
           audioTrimSlider(audioTrim), midiDelaySlider(midiDelay) {
+        title = "Options";
         addAndMakeVisible(meterButton);
         addAndMakeVisible(axisButton);
         addAndMakeVisible(gridButton);
@@ -270,33 +326,8 @@ public:
         addAndMakeVisible(closeButton);
     }
 
-    void open(juce::Component& owner) {
-        setBounds(owner.getLocalBounds());
-        setVisible(true);
-        toFront(true);
-        juce::Component::SafePointer<OptionsDialog> safeThis(this);
-        enterModalState(true,
-                        juce::ModalCallbackFunction::create([safeThis](int) {
-                            if (safeThis != nullptr)
-                                safeThis->setVisible(false);
-                        }),
-                        false);
-    }
-
-    void close() {
-        exitModalState(0);
-        setVisible(false);
-    }
-
     void paint(juce::Graphics& g) override {
-        g.fillAll(juce::Colours::black.withAlpha(0.55f));
-        g.setColour(panelBackgroundColour);
-        g.fillRoundedRectangle(panel.toFloat(), 8.0f);
-        g.setColour(borderColour);
-        g.drawRoundedRectangle(panel.toFloat().reduced(0.5f), 8.0f, 1.0f);
-        g.setColour(textColour);
-        g.setFont(juce::Font(juce::FontOptions(17.0f)).boldened());
-        g.drawText("Options", titleArea, juce::Justification::centredLeft);
+        ModalPanel::paint(g);
         g.setColour(mutedTextColour);
         g.setFont(juce::FontOptions(12.0f));
         g.drawText("Timing", sectionTiming, juce::Justification::centredLeft);
@@ -362,11 +393,6 @@ public:
         place(closeButton);
     }
 
-    void mouseDown(const juce::MouseEvent& e) override {
-        if (! panel.contains(e.getPosition()))
-            close();
-    }
-
 private:
     juce::TextButton& meterButton;
     juce::TextButton& axisButton;
@@ -379,8 +405,6 @@ private:
     juce::Label audioTrimLabel;
     juce::Label midiDelayLabel;
     juce::TextButton closeButton;
-    juce::Rectangle<int> panel;
-    juce::Rectangle<int> titleArea;
     juce::Rectangle<int> sectionTiming;
     juce::Rectangle<int> sectionFiles;
     juce::Rectangle<int> sectionAudio;
@@ -390,11 +414,12 @@ private:
     int dividerY3 = 0;
 };
 
-class SessionDialog : public juce::Component {
+class SessionDialog : public ModalPanel {
 public:
     SessionDialog(juce::TextButton& save, juce::TextButton& saveAs, juce::TextButton& load,
                   juce::TextButton& clear)
         : saveButton(save), saveAsButton(saveAs), loadButton(load), clearButton(clear) {
+        title = "Session";
         addAndMakeVisible(saveButton);
         addAndMakeVisible(saveAsButton);
         addAndMakeVisible(loadButton);
@@ -402,35 +427,6 @@ public:
         closeButton.setButtonText("Close");
         closeButton.onClick = [this] { close(); };
         addAndMakeVisible(closeButton);
-    }
-
-    void open(juce::Component& owner) {
-        setBounds(owner.getLocalBounds());
-        setVisible(true);
-        toFront(true);
-        juce::Component::SafePointer<SessionDialog> safeThis(this);
-        enterModalState(true,
-                        juce::ModalCallbackFunction::create([safeThis](int) {
-                            if (safeThis != nullptr)
-                                safeThis->setVisible(false);
-                        }),
-                        false);
-    }
-
-    void close() {
-        exitModalState(0);
-        setVisible(false);
-    }
-
-    void paint(juce::Graphics& g) override {
-        g.fillAll(juce::Colours::black.withAlpha(0.55f));
-        g.setColour(panelBackgroundColour);
-        g.fillRoundedRectangle(panel.toFloat(), 8.0f);
-        g.setColour(borderColour);
-        g.drawRoundedRectangle(panel.toFloat().reduced(0.5f), 8.0f, 1.0f);
-        g.setColour(textColour);
-        g.setFont(juce::Font(juce::FontOptions(17.0f)).boldened());
-        g.drawText("Session", titleArea, juce::Justification::centredLeft);
     }
 
     void resized() override {
@@ -452,30 +448,24 @@ public:
         place(closeButton);
     }
 
-    void mouseDown(const juce::MouseEvent& e) override {
-        if (! panel.contains(e.getPosition()))
-            close();
-    }
-
 private:
     juce::TextButton& saveButton;
     juce::TextButton& saveAsButton;
     juce::TextButton& loadButton;
     juce::TextButton& clearButton;
     juce::TextButton closeButton;
-    juce::Rectangle<int> panel;
-    juce::Rectangle<int> titleArea;
 };
 
 
-class LibraryFileDialog : public juce::Component, private juce::ListBoxModel {
+class LibraryFileDialog : public ModalPanel, private juce::ListBoxModel {
 public:
     LibraryFileDialog(juce::String dialogTitle, std::vector<juce::String> fileNames,
                       bool shouldSave, std::function<void(const juce::String&)> chosen,
                       std::function<void()> other, std::function<void()> dismissed)
-        : title(std::move(dialogTitle)), files(std::move(fileNames)), saveMode(shouldSave),
+        : files(std::move(fileNames)), saveMode(shouldSave),
           onChosen(std::move(chosen)), onOther(std::move(other)),
-          onDismissed(std::move(dismissed)) {
+          dismissedCallback(std::move(dismissed)) {
+        title = std::move(dialogTitle);
         setWantsKeyboardFocus(true);
         listBox.setModel(this);
         listBox.setRowHeight(38);
@@ -524,34 +514,6 @@ public:
         }
     }
 
-    void open(juce::Component& owner) {
-        setBounds(owner.getLocalBounds());
-        setVisible(true);
-        toFront(true);
-        juce::Component::SafePointer<LibraryFileDialog> safeThis(this);
-        enterModalState(true,
-                        juce::ModalCallbackFunction::create([safeThis](int) {
-                            if (safeThis != nullptr) {
-                                safeThis->setVisible(false);
-
-                                if (safeThis->onDismissed)
-                                    safeThis->onDismissed();
-                            }
-                        }),
-                        false);
-    }
-
-    void paint(juce::Graphics& g) override {
-        g.fillAll(juce::Colours::black.withAlpha(0.55f));
-        g.setColour(panelBackgroundColour);
-        g.fillRoundedRectangle(panel.toFloat(), 8.0f);
-        g.setColour(borderColour);
-        g.drawRoundedRectangle(panel.toFloat().reduced(0.5f), 8.0f, 1.0f);
-        g.setColour(textColour);
-        g.setFont(juce::Font(juce::FontOptions(17.0f)).boldened());
-        g.drawText(title, titleArea, juce::Justification::centredLeft);
-    }
-
     void resized() override {
         const int panelWidth = juce::jmin(juce::jmax(320, getWidth() - 40), 560);
         const int panelHeight = juce::jmin(juce::jmax(260, getHeight() - 40), 560);
@@ -576,12 +538,12 @@ public:
         listBox.setBounds(area.reduced(0, 4));
     }
 
-    void mouseDown(const juce::MouseEvent& e) override {
-        if (! panel.contains(e.getPosition()))
-            finish(0);
+private:
+    void onDismissed() override {
+        if (dismissedCallback)
+            dismissedCallback();
     }
 
-private:
     int getNumRows() override {
         return static_cast<int>(files.size());
     }
@@ -663,25 +625,17 @@ private:
         }
     }
 
-    void close() {
-        exitModalState(0);
-        setVisible(false);
-    }
-
-    juce::String title;
     std::vector<juce::String> files;
     bool saveMode = false;
     bool finished = false;
     std::function<void(const juce::String&)> onChosen;
     std::function<void()> onOther;
-    std::function<void()> onDismissed;
+    std::function<void()> dismissedCallback;
     juce::ListBox listBox;
     juce::TextEditor fileNameEditor;
     juce::TextButton okButton;
     juce::TextButton otherButton;
     juce::TextButton cancelButton;
-    juce::Rectangle<int> panel;
-    juce::Rectangle<int> titleArea;
 };
 
 inline float maxLaneHeightPx() {

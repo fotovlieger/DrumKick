@@ -24,7 +24,6 @@ juce::String storedLibraryDisplayName(const SettingsStore& settings);
 bool hasStoredLibrary(const SettingsStore& settings);
 bool prepareLibraryReference(const juce::String& reference, bool copySamples,
                              juce::String* displayNameOut = nullptr);
-bool prepareStoredLibrary(const SettingsStore& settings, bool copySamples);
 void storeLibraryReference(SettingsStore& settings, const juce::String& reference,
                            const juce::String& displayName);
 void clearStoredLibrary(SettingsStore& settings);

@@ -13,7 +13,7 @@ namespace {
     drumkick::MidiServiceClock midiServiceClock;
     juce::SpinLock midiServiceClockLock;
     juce::SpinLock androidMidiLock;
-    juce::String androidMidiStatus { "No MIDI input - connect drumkit" };
+    juce::String androidMidiStatus { noMidiInputStatus };
 }
 
 extern "C"

@@ -7,6 +7,8 @@
 
 #include "DrumLogic.h"
 
+inline constexpr const char* noMidiInputStatus = "No MIDI input - connect drumkit";
+
 void queueMidiHit(int note, double timeMs);
 std::vector<drumkick::MidiHit> takePendingMidiHits();
 juce::String getAndroidMidiStatus();

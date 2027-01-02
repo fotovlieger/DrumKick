@@ -32,48 +32,51 @@ namespace {
     }
 
    #if JUCE_ANDROID
-    juce::String findChildUri(const juce::AndroidDocument& parent, const juce::String& name) {
-        auto* env = juce::getEnv();
-
-        if (env == nullptr)
-            return {};
-
-        auto* cls = env->FindClass("com/drumkick/app/DocumentTree");
-
-        if (cls == nullptr) {
-            env->ExceptionClear();
-            return {};
-        }
-
-        const auto method = env->GetStaticMethodID(
-            cls, "findChild",
-            "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
-
-        if (method == nullptr) {
-            env->ExceptionClear();
-            env->DeleteLocalRef(cls);
-            return {};
-        }
-
-        auto context = juce::getAppContext();
-        auto parentUrl = juce::javaString(parent.getUrl().toString(true));
-        auto childName = juce::javaString(name);
-        auto* result = static_cast<jstring>(env->CallStaticObjectMethod(
-            cls, method, context.get(), parentUrl.get(), childName.get()));
-        juce::String uri;
-
+    juce::String takeJavaStringResult(JNIEnv* env, jstring result) {
         if (env->ExceptionCheck()) {
             env->ExceptionClear();
             result = nullptr;
         }
 
-        if (result != nullptr) {
-            uri = juce::juceString(env, result);
-            env->DeleteLocalRef(result);
+        if (result == nullptr)
+            return {};
+
+        const auto out = juce::juceString(env, result);
+        env->DeleteLocalRef(result);
+        return out;
+    }
+
+    bool lookupDocumentTreeMethod(JNIEnv* env, jclass& cls, jmethodID& method,
+                                  const char* methodName, const char* signature) {
+        cls = env->FindClass("com/drumkick/app/DocumentTree");
+
+        if (cls == nullptr) {
+            env->ExceptionClear();
+            return false;
         }
 
-        env->DeleteLocalRef(cls);
-        return uri;
+        method = env->GetStaticMethodID(cls, methodName, signature);
+
+        if (method == nullptr) {
+            env->ExceptionClear();
+            env->DeleteLocalRef(cls);
+            cls = nullptr;
+            return false;
+        }
+
+        return true;
+    }
+
+    juce::String callDocumentTreeStringWithContext(const char* methodName,
+                                                   const char* signature,
+                                                   const juce::String& arg1,
+                                                   const juce::String& arg2);
+
+    juce::String findChildUri(const juce::AndroidDocument& parent, const juce::String& name) {
+        return callDocumentTreeStringWithContext(
+            "findChild",
+            "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+            parent.getUrl().toString(true), name);
     }
 
     bool writeTextToUri(const juce::String& uriString, const juce::String& text) {
@@ -82,22 +85,13 @@ namespace {
         if (env == nullptr)
             return false;
 
-        auto* cls = env->FindClass("com/drumkick/app/DocumentTree");
+        jclass cls = nullptr;
+        jmethodID method = nullptr;
 
-        if (cls == nullptr) {
-            env->ExceptionClear();
+        if (! lookupDocumentTreeMethod(
+                env, cls, method, "writeText",
+                "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Z"))
             return false;
-        }
-
-        const auto method = env->GetStaticMethodID(
-            cls, "writeText",
-            "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Z");
-
-        if (method == nullptr) {
-            env->ExceptionClear();
-            env->DeleteLocalRef(cls);
-            return false;
-        }
 
         auto context = juce::getAppContext();
         auto uri = juce::javaString(uriString);
@@ -123,80 +117,45 @@ namespace {
         if (env == nullptr)
             return {};
 
-        auto* cls = env->FindClass("com/drumkick/app/DocumentTree");
+        jclass cls = nullptr;
+        jmethodID method = nullptr;
 
-        if (cls == nullptr) {
-            env->ExceptionClear();
+        if (! lookupDocumentTreeMethod(env, cls, method, methodName, signature))
             return {};
-        }
-
-        const auto method = env->GetStaticMethodID(cls, methodName, signature);
-
-        if (method == nullptr) {
-            env->ExceptionClear();
-            env->DeleteLocalRef(cls);
-            return {};
-        }
 
         auto context = juce::getAppContext();
         auto a1 = juce::javaString(arg1);
         auto a2 = juce::javaString(arg2);
         auto* result = static_cast<jstring>(env->CallStaticObjectMethod(
             cls, method, context.get(), a1.get(), a2.get()));
-        juce::String out;
-
-        if (env->ExceptionCheck()) {
-            env->ExceptionClear();
-            result = nullptr;
-        }
-
-        if (result != nullptr) {
-            out = juce::juceString(env, result);
-            env->DeleteLocalRef(result);
-        }
-
+        const auto out = takeJavaStringResult(env, result);
         env->DeleteLocalRef(cls);
         return out;
     }
 
-    juce::String documentsFolderUri(const juce::String& relativePath) {
+    juce::String callDocumentTreeString(const char* methodName, const char* signature,
+                                        const juce::String& arg1) {
         auto* env = juce::getEnv();
 
         if (env == nullptr)
             return {};
 
-        auto* cls = env->FindClass("com/drumkick/app/DocumentTree");
+        jclass cls = nullptr;
+        jmethodID method = nullptr;
 
-        if (cls == nullptr) {
-            env->ExceptionClear();
+        if (! lookupDocumentTreeMethod(env, cls, method, methodName, signature))
             return {};
-        }
 
-        const auto method = env->GetStaticMethodID(
-            cls, "documentsFolderUri", "(Ljava/lang/String;)Ljava/lang/String;");
-
-        if (method == nullptr) {
-            env->ExceptionClear();
-            env->DeleteLocalRef(cls);
-            return {};
-        }
-
-        auto path = juce::javaString(relativePath);
-        auto* result = static_cast<jstring>(env->CallStaticObjectMethod(cls, method, path.get()));
-        juce::String out;
-
-        if (env->ExceptionCheck()) {
-            env->ExceptionClear();
-            result = nullptr;
-        }
-
-        if (result != nullptr) {
-            out = juce::juceString(env, result);
-            env->DeleteLocalRef(result);
-        }
-
+        auto a1 = juce::javaString(arg1);
+        auto* result = static_cast<jstring>(env->CallStaticObjectMethod(cls, method, a1.get()));
+        const auto out = takeJavaStringResult(env, result);
         env->DeleteLocalRef(cls);
         return out;
+    }
+
+    juce::String documentsFolderUri(const juce::String& relativePath) {
+        return callDocumentTreeString(
+            "documentsFolderUri", "(Ljava/lang/String;)Ljava/lang/String;", relativePath);
     }
 
     juce::String resultUriFromIntent(jobject intent) {
@@ -205,36 +164,16 @@ namespace {
         if (env == nullptr || intent == nullptr)
             return {};
 
-        auto* cls = env->FindClass("com/drumkick/app/DocumentTree");
+        jclass cls = nullptr;
+        jmethodID method = nullptr;
 
-        if (cls == nullptr) {
-            env->ExceptionClear();
+        if (! lookupDocumentTreeMethod(
+                env, cls, method, "resultUri", "(Landroid/content/Intent;)Ljava/lang/String;"))
             return {};
-        }
-
-        const auto method = env->GetStaticMethodID(
-            cls, "resultUri", "(Landroid/content/Intent;)Ljava/lang/String;");
-
-        if (method == nullptr) {
-            env->ExceptionClear();
-            env->DeleteLocalRef(cls);
-            return {};
-        }
 
         auto* result = static_cast<jstring>(
             env->CallStaticObjectMethod(cls, method, intent));
-        juce::String out;
-
-        if (env->ExceptionCheck()) {
-            env->ExceptionClear();
-            result = nullptr;
-        }
-
-        if (result != nullptr) {
-            out = juce::juceString(env, result);
-            env->DeleteLocalRef(result);
-        }
-
+        const auto out = takeJavaStringResult(env, result);
         env->DeleteLocalRef(cls);
         return out;
     }
@@ -313,22 +252,13 @@ namespace {
         if (env == nullptr || parentUri.isEmpty())
             return names;
 
-        auto* cls = env->FindClass("com/drumkick/app/DocumentTree");
+        jclass cls = nullptr;
+        jmethodID method = nullptr;
 
-        if (cls == nullptr) {
-            env->ExceptionClear();
+        if (! lookupDocumentTreeMethod(
+                env, cls, method, "listChildren",
+                "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)[Ljava/lang/String;"))
             return names;
-        }
-
-        const auto method = env->GetStaticMethodID(
-            cls, "listChildren",
-            "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)[Ljava/lang/String;");
-
-        if (method == nullptr) {
-            env->ExceptionClear();
-            env->DeleteLocalRef(cls);
-            return names;
-        }
 
         auto context = juce::getAppContext();
         auto uri = juce::javaString(parentUri);
@@ -359,7 +289,7 @@ namespace {
         return names;
     }
 
-    std::unique_ptr<LibraryFileDialog> activeLibraryFileDialog;
+    juce::Component::SafePointer<LibraryFileDialog> activeLibraryFileDialog;
 
     juce::AndroidDocument findChildByName(const juce::AndroidDocument& parent,
                                          const juce::String& name) {
@@ -510,10 +440,6 @@ bool drumkick::prepareLibraryReference(const juce::String& reference, bool copyS
    #endif
 }
 
-bool drumkick::prepareStoredLibrary(const SettingsStore& settings, bool copySamples) {
-    return prepareLibraryReference(storedLibraryReference(settings), copySamples);
-}
-
 void drumkick::releaseLibraryReference(const juce::String& reference) {
    #if JUCE_ANDROID
     if (reference.contains("content://"))
@@ -652,7 +578,10 @@ void drumkick::chooseLibraryFile(const SettingsStore& settings, const juce::Stri
 
     auto cleanup = [] {
         juce::MessageManager::callAsync([] {
-            activeLibraryFileDialog.reset();
+            if (auto* dialog = activeLibraryFileDialog.getComponent())
+                delete dialog;
+
+            activeLibraryFileDialog = nullptr;
         });
     };
 
@@ -677,9 +606,9 @@ void drumkick::chooseLibraryFile(const SettingsStore& settings, const juce::Stri
     if (saveMode && suggestedName.isNotEmpty())
         dialog->setInitialName(suggestedName);
 
-    activeLibraryFileDialog = std::move(dialog);
-    parent->addAndMakeVisible(*activeLibraryFileDialog);
-    activeLibraryFileDialog->open(*parent);
+    activeLibraryFileDialog = dialog.get();
+    parent->addAndMakeVisible(*dialog);
+    dialog.release()->open(*parent);
    #else
     const auto rootRef = storedLibraryReference(settings);
     const auto base = rootRef.isNotEmpty() ? juce::File(rootRef) : defaultLibraryDirectory();

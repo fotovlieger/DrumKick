@@ -1,6 +1,7 @@
 // KitEditor core logic, MIDI learn, kit menu and file load/save.
 #include "KitEditor.h"
 
+#include "SessionFormat.h"
 #include "UiComponents.h"
 #include "FileLibrary.h"
 
@@ -284,10 +285,10 @@ juce::String KitEditor::serializeKitFile() const {
 }
 
 bool KitEditor::loadKitFile(const juce::String& json) {
-    const auto parsed = juce::JSON::parse(json);
+    const auto parsed = drumkick::parseFormattedJson(json, "DrumKickKit");
     auto* root = parsed.getDynamicObject();
 
-    if (root == nullptr || root->getProperty("format").toString() != "DrumKickKit")
+    if (root == nullptr)
         return false;
 
     auto* drumsArray = root->getProperty("drums").getArray();
@@ -352,7 +353,12 @@ bool KitEditor::loadKitFile(const juce::String& json) {
         loaded.push_back({ drumId, note, enabled });
     }
 
-    commit(drumkick::sanitizeKit(loaded));
+    auto sanitized = drumkick::sanitizeKit(loaded);
+
+    if (sanitized.empty())
+        return false;
+
+    commit(std::move(sanitized));
     return true;
 }
 

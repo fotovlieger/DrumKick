@@ -72,7 +72,12 @@ public:
     }
 
     void setValue(const juce::String& key, const juce::var& value) {
-        data->setProperty(juce::Identifier(key), value);
+        const auto id = juce::Identifier(key);
+
+        if (data->hasProperty(id) && data->getProperty(id) == value)
+            return;
+
+        data->setProperty(id, value);
         dirty = true;
     }
 

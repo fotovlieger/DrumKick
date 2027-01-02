@@ -6,11 +6,12 @@
 #include <algorithm>
 #include <cmath>
 
-#ifndef JUCE_APPLICATION_VERSION_STRING
-#define JUCE_APPLICATION_VERSION_STRING "0.2.0"
-#endif
-
 namespace {
+    constexpr double defaultBpm = 120.0;
+    constexpr bool defaultBarsMode = true;
+    constexpr double defaultAudioTrimMs = 0.0;
+    constexpr double defaultMidiInputDelayMs = 0.0;
+
     juce::String meterLabel(int beatsPerBar) {
         return beatsPerBar == 3 ? "Signature: 3/4" : "Signature: 4/4";
     }
@@ -49,37 +50,46 @@ MainComponent::MainComponent() {
     if (savedSession.isNotEmpty())
         lastReadSessionFile = drumkick::libraryFileFromReference(savedSession);
 
-    const double savedBpm = juce::jlimit(40.0, 240.0, settings.getDoubleValue("bpm", 120.0));
+    const double savedBpm = juce::jlimit(40.0, 240.0, settings.getDoubleValue("bpm", defaultBpm));
     const int savedMeter = settings.getIntValue("meter", drumkick::beatsPerBar) == 3 ? 3 : drumkick::beatsPerBar;
-    barsMode = settings.getBoolValue("bars", true);
+    barsMode = settings.getBoolValue("bars", defaultBarsMode);
     gridQuantum = drumkick::normalizePatternGridQuantum(
         settings.getIntValue("gridQuantum", drumkick::defaultPatternGridQuantum));
     const double savedZoom = drumkick::clampVisibleMs(settings.getDoubleValue("zoom", drumkick::defaultVisibleMs));
     lastSavedZoom = savedZoom;
-    audioTrimMs = juce::jlimit(-100.0, 300.0, settings.getDoubleValue("audioTrimMs", 0.0));
-    midiInputDelayMs = juce::jlimit(0.0, 100.0, settings.getDoubleValue("midiInputDelayMs", 0.0));
+    audioTrimMs = juce::jlimit(-100.0, 300.0, settings.getDoubleValue("audioTrimMs", defaultAudioTrimMs));
+    midiInputDelayMs = juce::jlimit(0.0, 100.0, settings.getDoubleValue("midiInputDelayMs", defaultMidiInputDelayMs));
     const auto savedMetronomeMode = drumkick::normalizeMetronomeMode(
         settings.getIntValue("metronomeMode", 0));
 
+    settings.setValue("bpm", savedBpm);
+    settings.setValue("meter", savedMeter);
+    settings.setValue("bars", barsMode);
+    settings.setValue("gridQuantum", gridQuantum);
+    settings.setValue("zoom", savedZoom);
+    settings.setValue("audioTrimMs", audioTrimMs);
+    settings.setValue("midiInputDelayMs", midiInputDelayMs);
+    settings.setValue("metronomeMode", static_cast<int>(savedMetronomeMode));
+
     if (settings.containsKey("kit")) {
+        const auto savedKit = settings.getValue("kit", "").toStdString();
         std::vector<drumkick::KitDrum> loadedKit;
 
-        if (drumkick::parseKit(settings.getValue("kit", "").toStdString(), loadedKit))
+        if (drumkick::parseKit(savedKit, loadedKit)) {
             kit = drumkick::sanitizeKit(loadedKit);
-        else
+
+            if (kit.empty() && ! savedKit.empty())
+                kit = drumkick::defaultKit();
+        }
+        else {
             kit = drumkick::defaultKit();
+        }
     }
     else {
         kit = drumkick::defaultKit();
     }
 
-    // Persist the normalized kit so saved and runtime mappings stay in sync.
-    const auto kitText = juce::String(drumkick::serializeKit(kit));
-
-    if (settings.getValue("kit", "") != kitText) {
-        settings.setValue("kit", kitText);
-        settings.saveIfNeeded();
-    }
+    settings.saveIfNeeded();
 
     bpmLabel.setText("BPM", juce::dontSendNotification);
     bpmLabel.setJustificationType(juce::Justification::centred);
@@ -101,11 +111,7 @@ MainComponent::MainComponent() {
     bpmSlider.onDragEnd = [this] {
         settings.saveIfNeeded();
     };
-    bpmSlider.setColour(juce::Slider::backgroundColourId, borderColour);
-    bpmSlider.setColour(juce::Slider::trackColourId, juce::Colour(0xff4db8ff));
-    bpmSlider.setColour(juce::Slider::thumbColourId, juce::Colour(0xff4db8ff));
-    bpmSlider.setColour(juce::Slider::textBoxTextColourId, textColour);
-    bpmSlider.setColour(juce::Slider::textBoxOutlineColourId, borderColour);
+    styleGraphSlider(bpmSlider);
     bpmSlider.setLookAndFeel(&bpmSliderLookAndFeel);
     uiRoot.addAndMakeVisible(bpmSlider);
     bpmLabel.toFront(false);
@@ -118,11 +124,7 @@ MainComponent::MainComponent() {
         slider.setNumDecimalPlacesToDisplay(0);
         slider.setTextValueSuffix(" ms");
         slider.setValue(value, juce::dontSendNotification);
-        slider.setColour(juce::Slider::backgroundColourId, borderColour);
-        slider.setColour(juce::Slider::trackColourId, juce::Colour(0xff4db8ff));
-        slider.setColour(juce::Slider::thumbColourId, juce::Colour(0xff4db8ff));
-        slider.setColour(juce::Slider::textBoxTextColourId, textColour);
-        slider.setColour(juce::Slider::textBoxOutlineColourId, borderColour);
+        styleGraphSlider(slider);
     };
     configureOffsetSlider(audioTrimSlider, -100.0, 300.0, audioTrimMs);
     configureOffsetSlider(midiDelaySlider, 0.0, 100.0, midiInputDelayMs);
@@ -318,10 +320,7 @@ MainComponent::MainComponent() {
 
     uiRoot.addAndMakeVisible(graph);
     graph.setVisibleMs(savedZoom);
-    graph.setKit(kit);
-    patternEditor.setKit(drumkick::enabledKit(kit));
-    updatePatternSteps();
-    kitEditor.setKit(kit);
+    applyKit(kit);
     graph.onTimeOriginChanged = [this](double newOrigin) {
         gridOriginMs = newOrigin;
         updateGraphGrid();
@@ -348,17 +347,14 @@ MainComponent::MainComponent() {
    #if JUCE_ANDROID
     midiStatusText = getAndroidMidiStatus();
    #else
-    midiStatusText = "No MIDI input - connect drumkit";
+    midiStatusText = noMidiInputStatus;
    #endif
     updateStatusLabel();
-
-    updateFilesLabel();
 
     // Push the initial grid before the first timer tick so the first paint
     // doesn't show bar numbers relative to a zero origin.
     updateGraphGrid();
     patternEditor.loadPreviousPattern();
-    updatePatternSteps();
     updateFilesLabel();
     graph.fitStoppedViewToContent();
     setSize(1100, 620);
@@ -573,30 +569,36 @@ void MainComponent::layoutUi() {
 }
 
 void MainComponent::resetSettings() {
-    bpmSlider.setValue(120.0);
+    bpmSlider.setValue(defaultBpm);
     metro.beatsPerBar.store(drumkick::beatsPerBar, std::memory_order_relaxed);
     meterButton.setButtonText(meterLabel(drumkick::beatsPerBar));
-    barsMode = true;
-    axisButton.setButtonText(axisLabel(true));
+    barsMode = defaultBarsMode;
+    axisButton.setButtonText(axisLabel(barsMode));
     gridQuantum = drumkick::defaultPatternGridQuantum;
     gridButton.setButtonText(patternGridButtonLabel(gridQuantum));
     patternEditor.setGridQuantum(gridQuantum);
     setMetronomeMode(drumkick::MetronomeMode::Off);
+    simButton.setToggleState(false, juce::dontSendNotification);
     graph.setVisibleMs(drumkick::defaultVisibleMs);
     lastSavedZoom = drumkick::defaultVisibleMs;
-    audioTrimMs = 0.0;
-    midiInputDelayMs = 0.0;
-    audioTrimSlider.setValue(0.0, juce::dontSendNotification);
-    midiDelaySlider.setValue(0.0, juce::dontSendNotification);
+    audioTrimMs = defaultAudioTrimMs;
+    midiInputDelayMs = defaultMidiInputDelayMs;
+    audioTrimSlider.setValue(defaultAudioTrimMs, juce::dontSendNotification);
+    midiDelaySlider.setValue(defaultMidiInputDelayMs, juce::dontSendNotification);
     applyKit(drumkick::defaultKit());
+    resetSimulation();
+    loadedSessionFileName.clear();
+    currentSessionFile = {};
+    lastReadSessionFile = {};
+    settings.removeValue("lastReadSessionFile");
 
-    settings.setValue("bpm", 120.0);
+    settings.setValue("bpm", defaultBpm);
     settings.setValue("meter", drumkick::beatsPerBar);
-    settings.setValue("bars", true);
+    settings.setValue("bars", defaultBarsMode);
     settings.setValue("gridQuantum", gridQuantum);
     settings.setValue("zoom", drumkick::defaultVisibleMs);
-    settings.setValue("audioTrimMs", 0.0);
-    settings.setValue("midiInputDelayMs", 0.0);
+    settings.setValue("audioTrimMs", defaultAudioTrimMs);
+    settings.setValue("midiInputDelayMs", defaultMidiInputDelayMs);
     settings.saveIfNeeded();
 
    #if JUCE_ANDROID
@@ -604,6 +606,9 @@ void MainComponent::resetSettings() {
    #endif
 
     updateGraphGrid();
+    updateWindowTitle();
+    updateFilesLabel();
+    updateStartButton();
     uiRoot.repaint(beatArea);
     graph.repaint();
 }
@@ -814,9 +819,9 @@ void MainComponent::loadSessionFile(const drumkick::LibraryFile& file) {
         return;
     }
 
-    double loadedBpm = 120.0;
-    int loadedMeter = 4;
-    bool loadedBars = true;
+    double loadedBpm = defaultBpm;
+    int loadedMeter = drumkick::beatsPerBar;
+    bool loadedBars = defaultBarsMode;
 
     // Sessions are loaded in the stopped state; HitGraph re-anchors the take's
     // end to the current view edge using the stored relative times.
@@ -923,24 +928,15 @@ void MainComponent::applyPatternGridQuantum(int newQuantum) {
 }
 
 void MainComponent::setMainControlsVisible(bool visible) {
-    brandLogo.setVisible(visible);
-    brandLabel.setVisible(visible);
-    versionLabel.setVisible(visible);
-    bpmLabel.setVisible(visible);
-    bpmSlider.setVisible(visible);
-    metroButton.setVisible(visible);
-    startButton.setVisible(visible);
-    hamburgerButton.setVisible(visible);
-    sessionButton.setVisible(visible);
-    patternButton.setVisible(visible);
-    kitButton.setVisible(visible);
-    simButton.setVisible(visible);
-    exitButton.setVisible(visible);
-    statusLabel.setVisible(visible);
-    sessionLabel.setVisible(visible);
-    patternLabel.setVisible(visible);
-    timingLabel.setVisible(visible);
-    graph.setVisible(visible);
+    juce::Component* controls[] = {
+        &brandLogo, &brandLabel, &versionLabel, &bpmLabel, &bpmSlider, &metroButton,
+        &startButton, &hamburgerButton, &sessionButton, &patternButton, &kitButton,
+        &simButton, &exitButton, &statusLabel, &sessionLabel, &patternLabel,
+        &timingLabel, &graph
+    };
+
+    for (auto* component : controls)
+        component->setVisible(visible);
 }
 
 void MainComponent::resetLiveTiming() {
@@ -975,43 +971,37 @@ void MainComponent::updatePatternSteps() {
     graph.setPatternOverlay(activeHits);
 }
 
+void MainComponent::showEditorOverlay(juce::Component& editor, bool shouldShow) {
+    if (shouldShow) {
+        if (optionsDialog.isVisible())
+            optionsDialog.close();
+
+        if (sessionDialog.isVisible())
+            sessionDialog.close();
+    }
+
+    editor.setBounds(uiRoot.getLocalBounds());
+    editor.setVisible(shouldShow);
+    setMainControlsVisible(! shouldShow);
+
+    if (shouldShow)
+        editor.toFront(true);
+}
+
 void MainComponent::showPatternEditor(bool shouldShow) {
     // Pattern and Kit editors are full-window non-modal overlays; only one is
     // shown at a time, and the main controls behind them are hidden.
-    if (shouldShow && optionsDialog.isVisible())
-        optionsDialog.close();
-
-    if (shouldShow && sessionDialog.isVisible())
-        sessionDialog.close();
-
     kitEditor.cancelLearning();
     kitEditor.setVisible(false);
-    patternEditor.setKit(drumkick::enabledKit(kit));
-    patternEditor.setBounds(uiRoot.getLocalBounds());
-    patternEditor.setVisible(shouldShow);
     updatePatternSteps();
-    setMainControlsVisible(! shouldShow);
-
-    if (shouldShow)
-        patternEditor.toFront(true);
+    showEditorOverlay(patternEditor, shouldShow);
 }
 
 void MainComponent::showKitEditor(bool shouldShow) {
-    if (shouldShow && optionsDialog.isVisible())
-        optionsDialog.close();
-
-    if (shouldShow && sessionDialog.isVisible())
-        sessionDialog.close();
-
     patternEditor.setVisible(false);
-    kitEditor.setKit(kit);
-    kitEditor.setBounds(uiRoot.getLocalBounds());
-    kitEditor.setVisible(shouldShow);
-    setMainControlsVisible(! shouldShow);
+    showEditorOverlay(kitEditor, shouldShow);
 
-    if (shouldShow)
-        kitEditor.toFront(true);
-    else
+    if (! shouldShow)
         kitEditor.cancelLearning();
 }
 

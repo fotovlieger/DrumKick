@@ -101,11 +101,6 @@ public:
 
     std::function<void(bool)> onStoppedChanged;
 
-    std::vector<drumkick::KitDrum> getKit() const {
-        const juce::SpinLock::ScopedLockType lock(hitLock);
-        return kit;
-    }
-
     void setKit(const std::vector<drumkick::KitDrum>& newKit) {
         {
             const juce::SpinLock::ScopedLockType lock(hitLock);
@@ -271,6 +266,7 @@ private:
         return graphAxisYFor(graphTop, graphH, rowH, laneCount);
     }
 
+    bool eraseMarkerSide(int index, bool before);
     void deleteBefore(int index);
 
     void deleteAfter(int index);
@@ -279,6 +275,12 @@ private:
 
     void handleGraphTap(const juce::Point<float>& pos) override;
 
+    struct StoppedPatternEvent {
+        int row;
+        double timeMs;
+        bool matched;
+    };
+
     mutable juce::SpinLock hitLock;
     std::vector<Hit> hits;
     std::vector<drumkick::KitDrum> kit;
@@ -286,6 +288,12 @@ private:
     std::vector<drumkick::KitDrum> lanesScratch;
     std::vector<double> lastHitTimeScratch;
     std::vector<float> lastHitXScratch;
+    std::vector<drumkick::MidiHit> allStatsHitsScratch;
+    std::vector<drumkick::MidiHit> statsHitsScratch;
+    std::vector<drumkick::PatternEvent> statsEventsScratch;
+    std::vector<drumkick::MidiHit> repHitsScratch;
+    std::vector<drumkick::PatternEvent> repEventsScratch;
+    std::vector<StoppedPatternEvent> stoppedEventsScratch;
 
     MarkerTrack markers;
 

@@ -137,31 +137,11 @@ public:
     }
 
     void eraseBefore(int index) {
-        if (index < 0 || index >= count())
-            return;
-
-        const double markerTime = items[static_cast<size_t>(index)].timeMs;
-        items.erase(std::remove_if(items.begin(), items.end(),
-                                   [markerTime](const Marker& marker) {
-                                       return marker.timeMs < markerTime;
-                                   }),
-                    items.end());
-        selectedIds.clear();
-        labelBounds.clear();
+        eraseSide(index, true);
     }
 
     void eraseAfter(int index) {
-        if (index < 0 || index >= count())
-            return;
-
-        const double markerTime = items[static_cast<size_t>(index)].timeMs;
-        items.erase(std::remove_if(items.begin(), items.end(),
-                                   [markerTime](const Marker& marker) {
-                                       return marker.timeMs > markerTime;
-                                   }),
-                    items.end());
-        selectedIds.clear();
-        labelBounds.clear();
+        eraseSide(index, false);
     }
 
     bool isSelected(size_t index) const {
@@ -331,6 +311,21 @@ public:
     }
 
 private:
+    void eraseSide(int index, bool before) {
+        if (index < 0 || index >= count())
+            return;
+
+        const double markerTime = items[static_cast<size_t>(index)].timeMs;
+        items.erase(std::remove_if(items.begin(), items.end(),
+                                   [markerTime, before](const Marker& marker) {
+                                       return before ? marker.timeMs < markerTime
+                                                     : marker.timeMs > markerTime;
+                                   }),
+                    items.end());
+        selectedIds.clear();
+        labelBounds.clear();
+    }
+
     void finishDialog(int index, int result,
                       const std::function<void(int)>& onDeleteBefore,
                       const std::function<void(int)>& onDeleteAfter,

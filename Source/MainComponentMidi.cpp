@@ -1,6 +1,8 @@
 // MainComponent MIDI input handling, hit recording and kit application.
 #include "MainComponent.h"
 
+#include "SessionFormat.h"
+
 #include <algorithm>
 
 void MainComponent::handleIncomingMidiMessage(juce::MidiInput*, const juce::MidiMessage& message) {
@@ -56,26 +58,13 @@ bool MainComponent::loadSimulationNotes() {
     if (! drumkick::readLibraryFile(lastReadSessionFile, text))
         return false;
 
-    const auto parsed = juce::JSON::parse(text);
+    const auto parsed = drumkick::parseFormattedJson(text, "DrumKickSession");
     auto* root = parsed.getDynamicObject();
 
-    if (root == nullptr || root->getProperty("format").toString() != "DrumKickSession")
+    if (root == nullptr)
         return false;
 
-    if (auto* notes = root->getProperty("notes").getArray()) {
-        for (const auto& item : *notes) {
-            auto* obj = item.getDynamicObject();
-
-            if (obj == nullptr)
-                continue;
-
-            const int note = static_cast<int>(obj->getProperty("note"));
-            const double timeMs = static_cast<double>(obj->getProperty("time"));
-
-            if (note >= 0 && note < 128)
-                simNotes.push_back({ note, timeMs });
-        }
-    }
+    simNotes = drumkick::parseSessionNoteList(*root);
 
     std::sort(simNotes.begin(), simNotes.end(),
               [](const drumkick::MidiHit& a, const drumkick::MidiHit& b) {
@@ -201,7 +190,7 @@ void MainComponent::refreshMidiInputs() {
         names.add(open.name);
 
     midiStatusText = names.isEmpty()
-                         ? juce::String("No MIDI input - connect drumkit")
+                         ? juce::String(noMidiInputStatus)
                          : juce::String("MIDI: ") + names.joinIntoString(", ");
     updateStatusLabel();
 }

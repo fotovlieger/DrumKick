@@ -12,7 +12,11 @@ namespace {
                              double viewEndMs, double visibleMs, double originMs, double beatMs,
                              int beatsPerBar, const std::vector<drumkick::PatternHit>& patternHits,
                              const std::array<int, 128>& rowForNote,
-                             const std::vector<drumkick::MidiHit>& allHits, double lastHitTimeMs) {
+                             const std::vector<drumkick::MidiHit>& allHits, double lastHitTimeMs,
+                             std::vector<drumkick::PatternEvent>& visibleEvents,
+                             std::vector<drumkick::MidiHit>& hits,
+                             std::vector<drumkick::PatternEvent>& repEvents,
+                             std::vector<drumkick::MidiHit>& repHits) {
         if (patternHits.empty() || allHits.empty() || beatMs <= 0.0 || beatsPerBar <= 0)
             return;
 
@@ -62,7 +66,7 @@ namespace {
             }
         };
 
-        std::vector<drumkick::PatternEvent> visibleEvents;
+        visibleEvents.clear();
 
         for (long long bar = juce::jmax(0LL, firstVisibleBar - 1);
              bar <= lastVisibleBar + 1; ++bar)
@@ -71,7 +75,7 @@ namespace {
         if (visibleEvents.empty())
             return;
 
-        std::vector<drumkick::MidiHit> hits;
+        hits.clear();
         hits.reserve(allHits.size());
 
         for (const auto& hit : allHits)
@@ -173,7 +177,7 @@ namespace {
                 if (repEndTime <= leftTime || repEndTime > rightTime)
                     continue;
 
-                std::vector<drumkick::PatternEvent> repEvents;
+                repEvents.clear();
 
                 for (long long bar = repFirstBar; bar <= repLastBar; ++bar)
                     appendEventsForBar(bar, repEvents);
@@ -181,7 +185,7 @@ namespace {
                 if (repEvents.empty())
                     continue;
 
-                std::vector<drumkick::MidiHit> repHits;
+                repHits.clear();
 
                 for (const auto& hit : hits)
                     if (hit.timeMs >= repStartTime && hit.timeMs < repEndTime)
@@ -254,8 +258,8 @@ namespace {
         }
     }
 
-    juce::Colour timingSeverityColour(double errorMs) {
-        switch (drumkick::timingErrorClass(errorMs)) {
+    juce::Colour timingClassColour(drumkick::TimingErrorClass cls) {
+        switch (cls) {
             case drumkick::TimingErrorClass::Perfect:
                 return juce::Colour(0xff35d07f);
             case drumkick::TimingErrorClass::Good:
@@ -268,6 +272,10 @@ namespace {
         }
 
         return juce::Colour(0xffff4d4f);
+    }
+
+    juce::Colour timingSeverityColour(double errorMs) {
+        return timingClassColour(drumkick::timingErrorClass(errorMs));
     }
 
     void drawLiveTimingBars(juce::Graphics& g, const juce::Rectangle<float>& geometry,
@@ -343,7 +351,7 @@ void HitGraph::paint(juce::Graphics& g) {
     // Scratch vectors are members to avoid per-frame allocations while running.
     visibleScratch.clear();
     lanesScratch.clear();
-    std::vector<drumkick::MidiHit> allStatsHits;
+    allStatsHitsScratch.clear();
     const bool collectStats = isStopped && ! patternOverlayHits.empty();
     bool sessionHasHits = false;
     double lastHitTimeMs = -1.0;
@@ -353,7 +361,7 @@ void HitGraph::paint(juce::Graphics& g) {
         sessionHasHits = ! hits.empty();
 
         if (collectStats)
-            allStatsHits.reserve(hits.size());
+            allStatsHitsScratch.reserve(hits.size());
 
         const double minTime = viewEndMs - visibleMs - drumkick::patternMatchWindowMs;
         const double maxTime = viewEndMs + drumkick::patternMatchWindowMs;
@@ -362,7 +370,7 @@ void HitGraph::paint(juce::Graphics& g) {
             lastHitTimeMs = juce::jmax(lastHitTimeMs, hit.timeMs);
 
             if (collectStats)
-                allStatsHits.push_back({ hit.note, hit.timeMs });
+                allStatsHitsScratch.push_back({ hit.note, hit.timeMs });
 
             if (hit.timeMs >= minTime && hit.timeMs <= maxTime)
                 visibleScratch.push_back(hit);
@@ -538,12 +546,6 @@ void HitGraph::paint(juce::Graphics& g) {
                                                                    gridBeatsPerBar);
 
             if (loopMs > 0.0) {
-                struct PatternEvent {
-                    int row;
-                    double timeMs;
-                    bool matched;
-                };
-
                 const double leftTime = viewEndMs - visibleMs;
                 const double rightTime = viewEndMs;
                 const long long firstRep = juce::jmax(
@@ -553,7 +555,8 @@ void HitGraph::paint(juce::Graphics& g) {
                     std::floor((rightTime + maxErrorMs - gridOriginMs) / loopMs));
 
                 if (lastRep >= firstRep && lastRep - firstRep <= 4000) {
-                    std::vector<PatternEvent> events;
+                    auto& events = stoppedEventsScratch;
+                    events.clear();
 
                     for (long long rep = firstRep; rep <= lastRep; ++rep) {
                         const double repOrigin = gridOriginMs + static_cast<double>(rep) * loopMs;
@@ -572,23 +575,6 @@ void HitGraph::paint(juce::Graphics& g) {
                         }
                     }
 
-                    const auto colourFor = [](drumkick::TimingErrorClass cls) {
-                        switch (cls) {
-                            case drumkick::TimingErrorClass::Perfect:
-                                return juce::Colour(0xff35d07f);
-                            case drumkick::TimingErrorClass::Good:
-                                return juce::Colour(0xffc6e84a);
-                            case drumkick::TimingErrorClass::Ok:
-                                return juce::Colour(0xffffc857);
-                            case drumkick::TimingErrorClass::Bad:
-                                return juce::Colour(0xffff4d4f);
-                            case drumkick::TimingErrorClass::Missed:
-                                return juce::Colour(0xffff0000);
-                        }
-
-                        return juce::Colour(0xffff0000);
-                    };
-
                     for (const auto& hit : visibleScratch) {
                         const int row = rowForNote[static_cast<size_t>(hit.note)];
                         if (row < 0)
@@ -601,7 +587,7 @@ void HitGraph::paint(juce::Graphics& g) {
                         const float y = laneCenterY(row);
                         double bestDiff = 0.0;
                         double bestAbsDiff = maxErrorMs + 1.0;
-                        PatternEvent* bestEvent = nullptr;
+                        StoppedPatternEvent* bestEvent = nullptr;
 
                         for (auto& event : events) {
                             if (event.row != row || event.matched)
@@ -620,7 +606,7 @@ void HitGraph::paint(juce::Graphics& g) {
                         if (bestEvent != nullptr && bestAbsDiff <= maxErrorMs) {
                             bestEvent->matched = true;
                             const auto cls = drumkick::timingErrorClass(bestDiff);
-                            const auto colour = colourFor(cls);
+                            const auto colour = timingClassColour(cls);
                             const float height = drumkick::timingErrorBarHeight(bestDiff, rowH);
                             const float direction = bestDiff < 0.0 ? 1.0f : -1.0f;
                             g.setColour(colour);
@@ -639,7 +625,7 @@ void HitGraph::paint(juce::Graphics& g) {
 
                         const float x = xForTime(event.timeMs);
                         const float y = laneCenterY(event.row);
-                        g.setColour(colourFor(drumkick::TimingErrorClass::Missed));
+                        g.setColour(timingClassColour(drumkick::TimingErrorClass::Missed));
                         g.drawEllipse(x - 6.5f, y - 6.5f, 13.0f, 13.0f, 2.0f);
                     }
                 }
@@ -649,8 +635,9 @@ void HitGraph::paint(juce::Graphics& g) {
 
     if (collectStats && sessionHasHits && beatMs > 0.0 && gridBeatsPerBar > 0)
         drawPatternBarStats(g, geometry, viewEndMs, visibleMs, gridOriginMs, beatMs,
-                            gridBeatsPerBar, patternOverlayHits, rowForNote, allStatsHits,
-                            lastHitTimeMs);
+                            gridBeatsPerBar, patternOverlayHits, rowForNote, allStatsHitsScratch,
+                            lastHitTimeMs, statsEventsScratch, statsHitsScratch,
+                            repEventsScratch, repHitsScratch);
 
     const double cursorTimeMs = isStopped ? gridOriginMs : liveEndMs;
     const float cursorX = static_cast<float>(juce::roundToInt(xForTime(cursorTimeMs)));

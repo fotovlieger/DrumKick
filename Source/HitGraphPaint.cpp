@@ -415,7 +415,7 @@ void HitGraph::paint(juce::Graphics& g) {
 
     for (size_t row = 0; row < lanesScratch.size(); ++row) {
         const float y = graphTop + static_cast<float>(row) * rowH;
-        g.setColour(juce::Colour(0xff262b34));
+        g.setColour(juce::Colour(0xff55627a));
         g.drawHorizontalLine(juce::roundToInt(y + rowH * 0.5f), graphX, graphX + graphW);
         g.setColour(textColour);
         g.setFont(labelFontSize);

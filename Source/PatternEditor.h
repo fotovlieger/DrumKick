@@ -25,7 +25,6 @@ public:
         addAndMakeVisible(loadButton);
 
         saveButton.setButtonText("Save");
-        stylePrimaryButton(saveButton);
         saveButton.onClick = [this] { saveToCurrentOrPrompt(); };
         addAndMakeVisible(saveButton);
 
@@ -166,7 +165,7 @@ public:
         juce::String title = "Pattern";
 
         if (currentFile.isValid())
-            title += " - " + currentFile.name;
+            title += ": " + currentFile.name;
 
         if (dirty && (! hits.empty() || markers.count() > 0))
             title += " *";
@@ -204,7 +203,7 @@ public:
 
         for (int row = 0; row < laneCount; ++row) {
             const float y = graphTop + static_cast<float>(row) * rowH;
-            g.setColour(panelBackgroundColour);
+            g.setColour(juce::Colour(0xff55627a));
             g.drawHorizontalLine(juce::roundToInt(y + rowH * 0.5f), graphX, graphX + graphW);
             g.setColour(textColour);
             g.setFont(labelFontSize);

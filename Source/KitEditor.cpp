@@ -20,7 +20,6 @@ KitEditor::KitEditor(SettingsStore& settingsToUse)
     addAndMakeVisible(doneButton);
 
     saveButton.setButtonText("Save");
-    stylePrimaryButton(saveButton);
     saveButton.onClick = [this] { chooseSaveFile(); };
     addAndMakeVisible(saveButton);
 

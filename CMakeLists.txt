@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(DrumKick VERSION 0.2.1 LANGUAGES C CXX)
+project(DrumKick VERSION 0.2.2 LANGUAGES C CXX)
 
 option(DRUMKICK_ENABLE_LTO "Enable link-time optimization in Release builds" ON)
 
@@ -44,7 +44,7 @@ target_compile_definitions(DrumKick PRIVATE
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:DrumKick,JUCE_PRODUCT_NAME>"
-    JUCE_APPLICATION_VERSION_STRING="0.2.1"
+    JUCE_APPLICATION_VERSION_STRING="0.2.2"
 )
 
 target_link_libraries(DrumKick PRIVATE

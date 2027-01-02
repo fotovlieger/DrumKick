@@ -128,7 +128,7 @@ namespace {
 
         const auto drawBox = [&](const StatsBox& box, float boxX, float boxY) {
             const juce::Rectangle<float> frame(boxX, boxY, box.width, box.height);
-            g.setColour(juce::Colour(0xb015171c));
+            g.setColour(juce::Colour(0xb01c2027));
             g.fillRoundedRectangle(frame, 5.0f);
             g.setColour(juce::Colour(0xa05f6b82));
             g.drawRoundedRectangle(frame, 5.0f, 1.0f);
@@ -327,7 +327,7 @@ namespace {
 }
 
 void HitGraph::paint(juce::Graphics& g) {
-    g.fillAll(juce::Colour(0xff15171c));
+    g.fillAll(graphBackgroundColour);
 
     const auto geometry = getGeometry();
     const float graphX = geometry.getX();
@@ -379,7 +379,7 @@ void HitGraph::paint(juce::Graphics& g) {
         return graphTop + (static_cast<float>(row) + 0.5f) * rowH;
     };
 
-    g.setColour(juce::Colour(0xff252932));
+    g.setColour(juce::Colour(0xff2c313c));
     g.drawRect(graphX, graphTop, graphW, graphH, 1.0f);
 
     const double beatMsSafe = juce::jmax(1.0, beatMs);
@@ -407,9 +407,9 @@ void HitGraph::paint(juce::Graphics& g) {
 
     for (size_t row = 0; row < lanesScratch.size(); ++row) {
         const float y = graphTop + static_cast<float>(row) * rowH;
-        g.setColour(juce::Colour(0xff20242c));
+        g.setColour(juce::Colour(0xff262b34));
         g.drawHorizontalLine(juce::roundToInt(y + rowH * 0.5f), graphX, graphX + graphW);
-        g.setColour(accentColour);
+        g.setColour(textColour);
         g.setFont(labelFontSize);
         g.drawText(drumkick::kitDrumName(lanesScratch[row]),
                    4, static_cast<int>(y), static_cast<int>(graphX) - 12,

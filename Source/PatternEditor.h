@@ -23,6 +23,7 @@ public:
         addAndMakeVisible(loadButton);
 
         saveButton.setButtonText("Save");
+        stylePrimaryButton(saveButton);
         saveButton.onClick = [this] { saveToCurrentOrPrompt(); };
         addAndMakeVisible(saveButton);
 
@@ -153,13 +154,13 @@ public:
     }
 
     void paint(juce::Graphics& g) override {
-        g.fillAll(juce::Colour(0xff15171c));
+        g.fillAll(graphBackgroundColour);
 
-        g.setColour(accentColour);
+        g.setColour(textColour);
         g.setFont(juce::Font(juce::FontOptions(16.0f)).boldened());
         g.drawText("DrumKick", 44, 12, 76, 48, juce::Justification::centredLeft);
 
-        g.setFont(17.0f);
+        g.setFont(juce::Font(juce::FontOptions(17.0f)).boldened());
         juce::String title = "Pattern";
 
         if (currentFile != juce::File())
@@ -180,7 +181,7 @@ public:
         const float rowH = graphRowHeightFor(graphH, laneCount);
         const float axisY = graphAxisYFor(graphTop, graphH, rowH, laneCount);
 
-        g.setColour(juce::Colour(0xff252932));
+        g.setColour(borderColour);
         g.drawRect(graphX, graphTop, graphW, graphH, 1.0f);
 
         if (laneCount == 0) {
@@ -201,9 +202,9 @@ public:
 
         for (int row = 0; row < laneCount; ++row) {
             const float y = graphTop + static_cast<float>(row) * rowH;
-            g.setColour(juce::Colour(0xff20242c));
+            g.setColour(panelBackgroundColour);
             g.drawHorizontalLine(juce::roundToInt(y + rowH * 0.5f), graphX, graphX + graphW);
-            g.setColour(accentColour);
+            g.setColour(textColour);
             g.setFont(labelFontSize);
             g.drawText(drumkick::kitDrumName(kit[static_cast<size_t>(row)]),
                        labelX, static_cast<int>(y), labelW,

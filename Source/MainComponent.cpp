@@ -5,16 +5,16 @@
 #include <cmath>
 
 #ifndef JUCE_APPLICATION_VERSION_STRING
-#define JUCE_APPLICATION_VERSION_STRING "0.1.28"
+#define JUCE_APPLICATION_VERSION_STRING "0.1.95"
 #endif
 
 namespace {
     juce::String meterLabel(int beatsPerBar) {
-        return beatsPerBar == 3 ? "3/4" : "4/4";
+        return beatsPerBar == 3 ? "Signature: 3/4" : "Signature: 4/4";
     }
 
     juce::String axisLabel(bool bars) {
-        return bars ? "Bars" : "Secs";
+        return bars ? "Time axis: Bars" : "Time axis: Secs";
     }
 }
 
@@ -23,17 +23,20 @@ MainComponent::MainComponent() {
     addAndMakeVisible(uiRoot);
 
     auto& lookAndFeel = juce::LookAndFeel::getDefaultLookAndFeel();
-    lookAndFeel.setColour(juce::Label::textColourId, accentColour);
-    lookAndFeel.setColour(juce::TextButton::textColourOffId, accentColour);
-    lookAndFeel.setColour(juce::TextButton::textColourOnId, accentColour);
-    lookAndFeel.setColour(juce::ComboBox::outlineColourId, accentColour);
-    lookAndFeel.setColour(juce::Slider::textBoxTextColourId, accentColour);
-    lookAndFeel.setColour(juce::Slider::textBoxOutlineColourId, accentColour);
-    lookAndFeel.setColour(juce::TextEditor::textColourId, accentColour);
-    lookAndFeel.setColour(juce::TextEditor::outlineColourId, accentColour);
+    lookAndFeel.setColour(juce::Label::textColourId, textColour);
+    lookAndFeel.setColour(juce::TextButton::buttonColourId, controlBackgroundColour);
+    lookAndFeel.setColour(juce::TextButton::buttonOnColourId, accentColour);
+    lookAndFeel.setColour(juce::TextButton::textColourOffId, textColour);
+    lookAndFeel.setColour(juce::TextButton::textColourOnId, textColour);
+    lookAndFeel.setColour(juce::ComboBox::outlineColourId, borderColour);
+    lookAndFeel.setColour(juce::Slider::textBoxTextColourId, textColour);
+    lookAndFeel.setColour(juce::Slider::textBoxOutlineColourId, borderColour);
+    lookAndFeel.setColour(juce::TextEditor::textColourId, textColour);
+    lookAndFeel.setColour(juce::TextEditor::outlineColourId, borderColour);
     lookAndFeel.setColour(juce::TextEditor::focusedOutlineColourId, accentColour);
-    lookAndFeel.setColour(juce::PopupMenu::textColourId, accentColour);
+    lookAndFeel.setColour(juce::PopupMenu::textColourId, textColour);
     lookAndFeel.setColour(juce::PopupMenu::headerTextColourId, accentColour);
+    lookAndFeel.setColour(juce::PopupMenu::backgroundColourId, panelBackgroundColour);
 
     const auto savedSession = settings.getValue("lastReadSessionFile", "");
 
@@ -92,11 +95,11 @@ MainComponent::MainComponent() {
     bpmSlider.onDragEnd = [this] {
         settings.saveIfNeeded();
     };
-    bpmSlider.setColour(juce::Slider::backgroundColourId, juce::Colour(0xff3c4454));
+    bpmSlider.setColour(juce::Slider::backgroundColourId, borderColour);
     bpmSlider.setColour(juce::Slider::trackColourId, juce::Colour(0xff4db8ff));
     bpmSlider.setColour(juce::Slider::thumbColourId, juce::Colour(0xff4db8ff));
-    bpmSlider.setColour(juce::Slider::textBoxTextColourId, accentColour);
-    bpmSlider.setColour(juce::Slider::textBoxOutlineColourId, accentColour);
+    bpmSlider.setColour(juce::Slider::textBoxTextColourId, textColour);
+    bpmSlider.setColour(juce::Slider::textBoxOutlineColourId, borderColour);
     bpmSlider.setLookAndFeel(&bpmSliderLookAndFeel);
     uiRoot.addAndMakeVisible(bpmSlider);
     bpmLabel.toFront(false);
@@ -109,10 +112,11 @@ MainComponent::MainComponent() {
         slider.setNumDecimalPlacesToDisplay(0);
         slider.setTextValueSuffix(" ms");
         slider.setValue(value, juce::dontSendNotification);
-        slider.setColour(juce::Slider::backgroundColourId, juce::Colour(0xff3c4454));
+        slider.setColour(juce::Slider::backgroundColourId, borderColour);
         slider.setColour(juce::Slider::trackColourId, juce::Colour(0xff4db8ff));
         slider.setColour(juce::Slider::thumbColourId, juce::Colour(0xff4db8ff));
-        slider.setColour(juce::Slider::textBoxTextColourId, juce::Colour(0xffe6eaf0));
+        slider.setColour(juce::Slider::textBoxTextColourId, textColour);
+        slider.setColour(juce::Slider::textBoxOutlineColourId, borderColour);
     };
     configureOffsetSlider(audioTrimSlider, -100.0, 300.0, audioTrimMs);
     configureOffsetSlider(midiDelaySlider, 0.0, 100.0, midiInputDelayMs);
@@ -131,6 +135,7 @@ MainComponent::MainComponent() {
     setMetronomeMode(savedMetronomeMode);
 
     startButton.setButtonText("Start");
+    stylePrimaryButton(startButton);
     startButton.onClick = [this] {
         graph.setStopped(! graph.isStopped());
     };
@@ -162,8 +167,20 @@ MainComponent::MainComponent() {
         graph.repaint();
     };
 
-    resetButton.setButtonText("Reset");
-    resetButton.onClick = [this] { resetSettings(); };
+    resetButton.setButtonText("Factory Reset");
+    styleDangerButton(resetButton);
+    resetButton.onClick = [this] {
+        juce::Component::SafePointer<MainComponent> safeThis(this);
+        juce::AlertWindow::showOkCancelBox(
+            juce::MessageBoxIconType::QuestionIcon,
+            "Factory Reset",
+            "Reset all settings to defaults?",
+            "OK", "Cancel", &uiRoot,
+            juce::ModalCallbackFunction::create([safeThis](int result) {
+                if (safeThis != nullptr && result != 0)
+                    safeThis->resetSettings();
+            }));
+    };
 
     hamburgerButton.onClick = [this] {
         if (patternEditor.isVisible() || kitEditor.isVisible())
@@ -175,6 +192,7 @@ MainComponent::MainComponent() {
     uiRoot.addChildComponent(optionsDialog);
 
     saveButton.setButtonText("Save");
+    stylePrimaryButton(saveButton);
     saveButton.onClick = [this] {
         sessionDialog.close();
         saveSession();
@@ -193,6 +211,7 @@ MainComponent::MainComponent() {
     };
 
     clearButton.setButtonText("Clear");
+    styleDangerButton(clearButton);
     clearButton.onClick = [this] {
         sessionDialog.close();
         graph.clearSession();
@@ -230,7 +249,6 @@ MainComponent::MainComponent() {
             applyPatternGridQuantum(quantum);
         });
     };
-    uiRoot.addAndMakeVisible(gridButton);
 
     kitButton.setButtonText("Kit");
     kitButton.onClick = [this] { showKitEditor(true); };
@@ -261,18 +279,23 @@ MainComponent::MainComponent() {
     uiRoot.addChildComponent(kitEditor);
 
     statusLabel.setFont(juce::FontOptions(12.0f));
-    statusLabel.setColour(juce::Label::textColourId, accentColour);
+    statusLabel.setColour(juce::Label::textColourId, textColour);
     statusLabel.setJustificationType(juce::Justification::centredLeft);
     uiRoot.addAndMakeVisible(statusLabel);
 
-    filesLabel.setFont(juce::FontOptions(12.0f));
-    filesLabel.setColour(juce::Label::textColourId, accentColour);
-    filesLabel.setJustificationType(juce::Justification::centredRight);
-    uiRoot.addAndMakeVisible(filesLabel);
+    sessionLabel.setFont(juce::FontOptions(12.0f));
+    sessionLabel.setColour(juce::Label::textColourId, mutedTextColour);
+    sessionLabel.setJustificationType(juce::Justification::centredLeft);
+    uiRoot.addAndMakeVisible(sessionLabel);
+
+    patternLabel.setFont(juce::FontOptions(12.0f));
+    patternLabel.setColour(juce::Label::textColourId, mutedTextColour);
+    patternLabel.setJustificationType(juce::Justification::centredLeft);
+    uiRoot.addAndMakeVisible(patternLabel);
 
     timingLabel.setFont(juce::FontOptions(12.0f));
-    timingLabel.setColour(juce::Label::textColourId, accentColour);
-    timingLabel.setJustificationType(juce::Justification::centredRight);
+    timingLabel.setColour(juce::Label::textColourId, mutedTextColour);
+    timingLabel.setJustificationType(juce::Justification::centredLeft);
     timingLabel.setText("Metronome timing: stopped", juce::dontSendNotification);
     uiRoot.addAndMakeVisible(timingLabel);
 
@@ -292,7 +315,7 @@ MainComponent::MainComponent() {
 
     brandLabel.setText("DrumKick", juce::dontSendNotification);
     brandLabel.setFont(juce::Font(juce::FontOptions(16.0f)).boldened());
-    brandLabel.setColour(juce::Label::textColourId, accentColour);
+    brandLabel.setColour(juce::Label::textColourId, textColour);
     brandLabel.setJustificationType(juce::Justification::centredLeft);
     brandLabel.setInterceptsMouseClicks(false, false);
     uiRoot.addAndMakeVisible(brandLogo);
@@ -300,7 +323,7 @@ MainComponent::MainComponent() {
 
     versionLabel.setText("v" JUCE_APPLICATION_VERSION_STRING, juce::dontSendNotification);
     versionLabel.setFont(juce::FontOptions(11.0f));
-    versionLabel.setColour(juce::Label::textColourId, accentColour);
+    versionLabel.setColour(juce::Label::textColourId, mutedTextColour);
     versionLabel.setJustificationType(juce::Justification::centredRight);
     versionLabel.setInterceptsMouseClicks(false, false);
     uiRoot.addAndMakeVisible(versionLabel);
@@ -342,7 +365,7 @@ MainComponent::~MainComponent() {
 }
 
 void MainComponent::paint(juce::Graphics& g) {
-    g.fillAll(juce::Colour(0xff1b1e24));
+    g.fillAll(appBackgroundColour);
 }
 
 bool MainComponent::keyPressed(const juce::KeyPress& key) {
@@ -397,7 +420,7 @@ void MainComponent::UiRoot::resized() {
 }
 
 void MainComponent::paintUi(juce::Graphics& g) {
-    g.fillAll(juce::Colour(0xff1b1e24));
+    g.fillAll(appBackgroundColour);
 
     const bool running = metro.running.load(std::memory_order_relaxed);
     const int beat = metro.beat.load(std::memory_order_relaxed);
@@ -471,50 +494,54 @@ void MainComponent::layoutUi() {
 
     auto top = area.removeFromTop(48);
     // Reserve the hamburger first so it always stays at the far right.
-    hamburgerButton.setBounds(top.removeFromRight(42).reduced(0, 9));
-    top.removeFromRight(6);
-    // 832px covers brand + version + all fixed-width controls other than the slider.
-    const int sliderWidth = juce::jlimit(90, 272, top.getWidth() - 832);
+    hamburgerButton.setBounds(top.removeFromRight(42).reduced(0, 4));
+    top.removeFromRight(8);
+    // 788px covers brand + version + all fixed-width controls other than the slider.
+    const int sliderWidth = juce::jlimit(120, 272, top.getWidth() - 788);
 
     brandLogo.setBounds(top.removeFromLeft(28).withSizeKeepingCentre(28, 28));
-    top.removeFromLeft(4);
-    brandLabel.setBounds(top.removeFromLeft(76).reduced(0, 9));
-    top.removeFromLeft(6);
+    top.removeFromLeft(8);
+    brandLabel.setBounds(top.removeFromLeft(76).reduced(0, 4));
+    top.removeFromLeft(8);
     versionLabel.setBounds(top.removeFromLeft(42));
-    top.removeFromLeft(10);
+    top.removeFromLeft(12);
 
     auto sliderArea = top.removeFromLeft(sliderWidth);
-    bpmSlider.setBounds(sliderArea.reduced(0, 8));
+    bpmSlider.setBounds(sliderArea.reduced(0, 4));
     const auto sliderBounds = bpmSlider.getBounds();
     bpmLabel.setBounds(sliderBounds.getRight() - 64 - BpmSliderLookAndFeel::labelGap + 2,
                        sliderBounds.getY(), BpmSliderLookAndFeel::labelGap - 6,
                        sliderBounds.getHeight());
 
     top.removeFromLeft(8);
-    metroButton.setBounds(top.removeFromLeft(80).reduced(0, 9));
-    top.removeFromLeft(4);
+    metroButton.setBounds(top.removeFromLeft(80).reduced(0, 4));
+    top.removeFromLeft(8);
     beatArea = top.removeFromLeft(100);
-    top.removeFromLeft(6);
-    startButton.setBounds(top.removeFromLeft(68).reduced(0, 9));
-    top.removeFromLeft(6);
-    sessionButton.setBounds(top.removeFromLeft(64).reduced(0, 9));
-    top.removeFromLeft(6);
-    patternButton.setBounds(top.removeFromLeft(68).reduced(0, 9));
-    top.removeFromLeft(6);
-    gridButton.setBounds(top.removeFromLeft(96).reduced(0, 9));
-    top.removeFromLeft(6);
-    kitButton.setBounds(top.removeFromLeft(46).reduced(0, 9));
-    top.removeFromLeft(6);
-    simButton.setBounds(top.removeFromLeft(42).reduced(0, 9));
-    top.removeFromLeft(6);
-    exitButton.setBounds(top.removeFromRight(46).reduced(0, 9));
+    top.removeFromLeft(8);
+    startButton.setBounds(top.removeFromLeft(72).reduced(0, 4));
+    top.removeFromLeft(8);
+    sessionButton.setBounds(top.removeFromLeft(76).reduced(0, 4));
+    top.removeFromLeft(8);
+    patternButton.setBounds(top.removeFromLeft(76).reduced(0, 4));
+    top.removeFromLeft(8);
+    kitButton.setBounds(top.removeFromLeft(50).reduced(0, 4));
+    top.removeFromLeft(8);
+    simButton.setBounds(top.removeFromLeft(46).reduced(0, 4));
+    top.removeFromLeft(8);
+    exitButton.setBounds(top.removeFromRight(50).reduced(0, 4));
 
-    auto info = area.removeFromTop(20);
-    const int timingWidth = juce::jmin(360, info.getWidth());
-    timingLabel.setBounds(info.removeFromRight(timingWidth));
-    const int filesWidth = juce::jmin(420, juce::jmax(180, info.getWidth() / 2));
-    filesLabel.setBounds(info.removeFromRight(filesWidth));
-    statusLabel.setBounds(info);
+    auto info = area.removeFromTop(24);
+    const int columnGap = 16;
+    const int columnWidth = juce::jmax(80, (info.getWidth() - 3 * columnGap) / 4);
+    auto column = [&info, columnGap, columnWidth](juce::Label& label, bool gap) {
+        label.setBounds(info.removeFromLeft(columnWidth));
+        if (gap)
+            info.removeFromLeft(columnGap);
+    };
+    column(statusLabel, true);
+    column(sessionLabel, true);
+    column(patternLabel, true);
+    column(timingLabel, false);
 
     area.removeFromTop(4);
     graph.setBounds(area);
@@ -731,10 +758,14 @@ void MainComponent::updateFilesLabel() {
     const auto sessionName = loadedSessionFileName.isNotEmpty()
                                  ? loadedSessionFileName
                                  : juce::String("none");
-    const auto text = "Session: " + sessionName + "   Pattern: " + patternEditor.getStatusName();
+    const auto sessionText = "Session: " + sessionName;
+    const auto patternText = "Pattern: " + patternEditor.getStatusName();
 
-    if (filesLabel.getText() != text)
-        filesLabel.setText(text, juce::dontSendNotification);
+    if (sessionLabel.getText() != sessionText)
+        sessionLabel.setText(sessionText, juce::dontSendNotification);
+
+    if (patternLabel.getText() != patternText)
+        patternLabel.setText(patternText, juce::dontSendNotification);
 }
 
 void MainComponent::updateStatusLabel() {
@@ -791,12 +822,12 @@ void MainComponent::setMainControlsVisible(bool visible) {
     hamburgerButton.setVisible(visible);
     sessionButton.setVisible(visible);
     patternButton.setVisible(visible);
-    gridButton.setVisible(visible);
     kitButton.setVisible(visible);
     simButton.setVisible(visible);
     exitButton.setVisible(visible);
     statusLabel.setVisible(visible);
-    filesLabel.setVisible(visible);
+    sessionLabel.setVisible(visible);
+    patternLabel.setVisible(visible);
     timingLabel.setVisible(visible);
     graph.setVisible(visible);
 }

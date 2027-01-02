@@ -127,9 +127,10 @@ private:
     juce::TextButton meterButton;
     juce::TextButton axisButton;
     juce::TextButton resetButton;
+    juce::TextButton gridButton;
     juce::Slider audioTrimSlider;
     juce::Slider midiDelaySlider;
-    OptionsDialog optionsDialog { meterButton, axisButton, resetButton, audioTrimSlider, midiDelaySlider };
+    OptionsDialog optionsDialog { meterButton, axisButton, resetButton, gridButton, audioTrimSlider, midiDelaySlider };
     juce::TextButton saveButton;
     juce::TextButton saveAsButton;
     juce::TextButton loadButton;
@@ -137,14 +138,14 @@ private:
     SessionDialog sessionDialog { saveButton, saveAsButton, loadButton, clearButton };
     juce::TextButton sessionButton;
     juce::TextButton patternButton;
-    juce::TextButton gridButton;
     juce::TextButton kitButton;
     juce::TextButton simButton;
     juce::TextButton exitButton;
     PatternEditor patternEditor { settings };
     KitEditor kitEditor { settings };
     juce::Label statusLabel;
-    juce::Label filesLabel;
+    juce::Label sessionLabel;
+    juce::Label patternLabel;
     juce::Label timingLabel;
     juce::Rectangle<int> beatArea;
     int midiRefreshCountdown = 30;

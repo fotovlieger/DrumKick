@@ -57,12 +57,12 @@ inline void drawIntervalLabel(juce::Graphics& g, const juce::Font& font,
     drawIntervalArrow(g, leftArrowStart, leftArrowEnd, true, y);
     drawIntervalArrow(g, rightArrowStart, rightArrowEnd, false, y);
 
-    g.setColour(juce::Colour(0xff15171c));
-    g.fillRect(juce::Rectangle<float>(labelLeft - 2.0f, y - 7.0f, textW + 4.0f, 14.0f));
+    g.setColour(graphBackgroundColour);
+    g.fillRect(juce::Rectangle<float>(labelLeft - 2.0f, y - 8.0f, textW + 4.0f, 16.0f));
     g.setColour(textColour);
     g.setFont(font);
-    g.drawText(text, juce::roundToInt(labelLeft), juce::roundToInt(y - 7.0f),
-               juce::jmax(1, juce::roundToInt(textW) + 1), 14, juce::Justification::centred);
+    g.drawText(text, juce::roundToInt(labelLeft), juce::roundToInt(y - 8.0f),
+               juce::jmax(1, juce::roundToInt(textW) + 1), 16, juce::Justification::centred);
 }
 
 class MarkerTrack {
@@ -257,7 +257,7 @@ public:
         const auto xForTime = [&](double t) {
             return drumkick::timeToX(t, config.viewEndMs, config.visibleMs, graphX, graphW);
         };
-        const float intervalFontSize = config.rowH >= 28.0f ? 10.0f : 9.0f;
+        const float intervalFontSize = config.rowH >= 28.0f ? 12.0f : 11.0f;
         const juce::Font intervalFont { juce::FontOptions(intervalFontSize) };
 
         labelBounds.assign(items.size(), {});
@@ -276,13 +276,13 @@ public:
             const auto& label = items[i].label.isNotEmpty() ? items[i].label : juce::String("M");
             const float textW = juce::GlyphArrangement::getStringWidth(intervalFont, label);
             const float boxW = textW + 10.0f;
-            const float boxH = 15.0f;
+            const float boxH = 18.0f;
             const float boxX = juce::jlimit(graphX, juce::jmax(graphX, graphX + graphW - boxW),
                                             x - boxW * 0.5f);
-            const juce::Rectangle<float> box(boxX, config.axisY + 19.0f, boxW, boxH);
+            const juce::Rectangle<float> box(boxX, config.axisY + 18.0f, boxW, boxH);
             labelBounds[i] = box.expanded(7.0f, 6.0f);
 
-            g.setColour(selected ? juce::Colour(0xff3a2c12) : juce::Colour(0xff20242c));
+            g.setColour(selected ? juce::Colour(0xff3a2c12) : juce::Colour(0xff262b34));
             g.fillRoundedRectangle(box, 3.0f);
             g.setColour(selected ? juce::Colour(0xffffb84d) : accentColour);
             g.drawRoundedRectangle(box, 3.0f, 1.0f);
@@ -295,7 +295,7 @@ public:
             const float x1 = xForTime(items[i].timeMs);
             const float x2 = xForTime(items[i + 1].timeMs);
             drawIntervalLabel(g, intervalFont, x1, x2, items[i + 1].timeMs - items[i].timeMs,
-                              config.axisY - 8.0f, 4.0f, accentColour,
+                              config.axisY - 9.0f, 4.0f, accentColour,
                               accentColour, config.beatMs, config.barsMode, graphX,
                               graphW);
         }

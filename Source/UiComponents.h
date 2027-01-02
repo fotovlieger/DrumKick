@@ -8,6 +8,14 @@
 #include "DrumLogic.h"
 
 inline const juce::Colour accentColour(0xffffc857);
+inline const juce::Colour textColour(0xffd8dee9);
+inline const juce::Colour mutedTextColour(0xff9aa6b8);
+inline const juce::Colour borderColour(0xff3a4352);
+inline const juce::Colour dangerColour(0xffff6b6b);
+inline const juce::Colour appBackgroundColour(0xff1e232b);
+inline const juce::Colour panelBackgroundColour(0xff242a34);
+inline const juce::Colour controlBackgroundColour(0xff2c3440);
+inline const juce::Colour graphBackgroundColour(0xff1b1f27);
 
 inline juce::Colour noteColour(int note) {
     if (note == 35 || note == 36) return juce::Colour(0xffff4d4d);        // kick
@@ -48,6 +56,20 @@ inline void showPatternGridMenu(juce::Component& target, int currentQuantum,
                            onSelected(drumkick::patternGridChoices[
                                static_cast<size_t>(result - 1)].quantum);
                        });
+}
+
+inline void stylePrimaryButton(juce::TextButton& button) {
+    button.setColour(juce::TextButton::buttonColourId, accentColour);
+    button.setColour(juce::TextButton::textColourOffId, juce::Colour(0xff1a1d23));
+    button.setColour(juce::TextButton::textColourOnId, juce::Colour(0xff1a1d23));
+    button.setColour(juce::ComboBox::outlineColourId, accentColour);
+}
+
+inline void styleDangerButton(juce::TextButton& button) {
+    button.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff2a2226));
+    button.setColour(juce::TextButton::textColourOffId, dangerColour);
+    button.setColour(juce::TextButton::textColourOnId, dangerColour);
+    button.setColour(juce::ComboBox::outlineColourId, dangerColour.withAlpha(0.55f));
 }
 
 class BrandLogo : public juce::Component {
@@ -132,7 +154,9 @@ public:
 
 class MetronomeButton : public juce::Button {
 public:
-    MetronomeButton() : juce::Button("Metronome") {}
+    MetronomeButton() : juce::Button("Metronome") {
+        setColour(juce::ComboBox::outlineColourId, accentColour.withAlpha(0.45f));
+    }
 
     void setModeLabel(const juce::String& text) {
         if (modeLabel == text)
@@ -146,7 +170,7 @@ public:
                      bool shouldDrawButtonAsDown) override {
         const auto bounds = getLocalBounds().toFloat();
         const bool active = getToggleState();
-        const auto background = active ? juce::Colour(0xff2e4a6b)
+        const auto background = active ? juce::Colour(0xff3b3323)
                                        : findColour(juce::TextButton::buttonColourId);
         getLookAndFeel().drawButtonBackground(g, *this, background,
                                               shouldDrawButtonAsHighlighted, shouldDrawButtonAsDown);
@@ -196,7 +220,9 @@ private:
 
 class HamburgerButton : public juce::Button {
 public:
-    HamburgerButton() : juce::Button("Options") {}
+    HamburgerButton() : juce::Button("Options") {
+        setColour(juce::ComboBox::outlineColourId, accentColour.withAlpha(0.45f));
+    }
 
     void paintButton(juce::Graphics& g, bool shouldDrawButtonAsHighlighted,
                      bool shouldDrawButtonAsDown) override {
@@ -224,17 +250,18 @@ public:
 class OptionsDialog : public juce::Component {
 public:
     OptionsDialog(juce::TextButton& meter, juce::TextButton& axis, juce::TextButton& reset,
-                  juce::Slider& audioTrim, juce::Slider& midiDelay)
-        : meterButton(meter), axisButton(axis), resetButton(reset),
+                  juce::TextButton& grid, juce::Slider& audioTrim, juce::Slider& midiDelay)
+        : meterButton(meter), axisButton(axis), resetButton(reset), gridButton(grid),
           audioTrimSlider(audioTrim), midiDelaySlider(midiDelay) {
         addAndMakeVisible(meterButton);
         addAndMakeVisible(axisButton);
+        addAndMakeVisible(gridButton);
         addAndMakeVisible(resetButton);
         audioTrimLabel.setText("Audio trim", juce::dontSendNotification);
         midiDelayLabel.setText("MIDI delay", juce::dontSendNotification);
         for (auto* label : { &audioTrimLabel, &midiDelayLabel }) {
             label->setFont(juce::FontOptions(14.0f));
-            label->setColour(juce::Label::textColourId, juce::Colour(0xff9aa3b2));
+            label->setColour(juce::Label::textColourId, mutedTextColour);
             addAndMakeVisible(label);
         }
         addAndMakeVisible(audioTrimSlider);
@@ -264,18 +291,28 @@ public:
 
     void paint(juce::Graphics& g) override {
         g.fillAll(juce::Colours::black.withAlpha(0.55f));
-        g.setColour(juce::Colour(0xff1f232b));
+        g.setColour(panelBackgroundColour);
         g.fillRoundedRectangle(panel.toFloat(), 8.0f);
-        g.setColour(accentColour);
+        g.setColour(borderColour);
         g.drawRoundedRectangle(panel.toFloat().reduced(0.5f), 8.0f, 1.0f);
-        g.setColour(accentColour);
-        g.setFont(17.0f);
+        g.setColour(textColour);
+        g.setFont(juce::Font(juce::FontOptions(17.0f)).boldened());
         g.drawText("Options", titleArea, juce::Justification::centredLeft);
+        g.setColour(mutedTextColour);
+        g.setFont(juce::FontOptions(12.0f));
+        g.drawText("Timing", sectionTiming, juce::Justification::centredLeft);
+        g.drawText("Audio & MIDI", sectionAudio, juce::Justification::centredLeft);
+        g.drawText("Reset", sectionReset, juce::Justification::centredLeft);
+        g.setColour(borderColour);
+        g.drawHorizontalLine(dividerY1, static_cast<float>(panel.getX() + 18),
+                             static_cast<float>(panel.getRight() - 18));
+        g.drawHorizontalLine(dividerY2, static_cast<float>(panel.getX() + 18),
+                             static_cast<float>(panel.getRight() - 18));
     }
 
     void resized() override {
         const int panelWidth = juce::jmin(juce::jmax(240, getWidth() - 40), 360);
-        panel = getLocalBounds().withSizeKeepingCentre(panelWidth, 360);
+        panel = getLocalBounds().withSizeKeepingCentre(panelWidth, 480);
         auto area = panel.reduced(18);
         titleArea = area.removeFromTop(28);
         area.removeFromTop(8);
@@ -284,18 +321,33 @@ public:
             component.setBounds(area.removeFromTop(40).reduced(0, 2));
             area.removeFromTop(8);
         };
-
-        place(meterButton);
-        place(axisButton);
-        place(resetButton);
         const auto placeSlider = [&area](juce::Label& label, juce::Slider& slider) {
             auto row = area.removeFromTop(34);
             label.setBounds(row.removeFromLeft(96));
             slider.setBounds(row.reduced(0, 2));
             area.removeFromTop(4);
         };
+
+        sectionTiming = area.removeFromTop(18);
+        area.removeFromTop(4);
+        place(meterButton);
+        place(axisButton);
+        place(gridButton);
+        area.removeFromTop(2);
+        dividerY1 = area.getY();
+        area.removeFromTop(10);
+
+        sectionAudio = area.removeFromTop(18);
+        area.removeFromTop(4);
         placeSlider(audioTrimLabel, audioTrimSlider);
         placeSlider(midiDelayLabel, midiDelaySlider);
+        area.removeFromTop(2);
+        dividerY2 = area.getY();
+        area.removeFromTop(10);
+
+        sectionReset = area.removeFromTop(18);
+        area.removeFromTop(4);
+        place(resetButton);
         place(closeButton);
     }
 
@@ -308,6 +360,7 @@ private:
     juce::TextButton& meterButton;
     juce::TextButton& axisButton;
     juce::TextButton& resetButton;
+    juce::TextButton& gridButton;
     juce::Slider& audioTrimSlider;
     juce::Slider& midiDelaySlider;
     juce::Label audioTrimLabel;
@@ -315,6 +368,11 @@ private:
     juce::TextButton closeButton;
     juce::Rectangle<int> panel;
     juce::Rectangle<int> titleArea;
+    juce::Rectangle<int> sectionTiming;
+    juce::Rectangle<int> sectionAudio;
+    juce::Rectangle<int> sectionReset;
+    int dividerY1 = 0;
+    int dividerY2 = 0;
 };
 
 class SessionDialog : public juce::Component {
@@ -351,12 +409,12 @@ public:
 
     void paint(juce::Graphics& g) override {
         g.fillAll(juce::Colours::black.withAlpha(0.55f));
-        g.setColour(juce::Colour(0xff1f232b));
+        g.setColour(panelBackgroundColour);
         g.fillRoundedRectangle(panel.toFloat(), 8.0f);
-        g.setColour(accentColour);
+        g.setColour(borderColour);
         g.drawRoundedRectangle(panel.toFloat().reduced(0.5f), 8.0f, 1.0f);
-        g.setColour(accentColour);
-        g.setFont(17.0f);
+        g.setColour(textColour);
+        g.setFont(juce::Font(juce::FontOptions(17.0f)).boldened());
         g.drawText("Session", titleArea, juce::Justification::centredLeft);
     }
 

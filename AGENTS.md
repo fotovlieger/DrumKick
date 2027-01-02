@@ -15,6 +15,7 @@
 - Bump the version string shown on screen (`JUCE_APPLICATION_VERSION_STRING` in `CMakeLists.txt`, `Source/Main.cpp` fallback, and `android/app/CMakeLists.txt`, plus `versionCode` and `versionName` in `android/app/build.gradle`) on every modified build.
 - After building a new version, install it on the tablet and start the app on the target.
 - Do not run remote screenshot or interaction tests if the implementation is almost certainly correct.
+- Put temporary files in a `tmp/` directory inside the project; do not use `/tmp`.
 
 ## Tablet (wireless ADB)
 

@@ -18,6 +18,7 @@ KitEditor::KitEditor(SettingsStore& settingsToUse)
     addAndMakeVisible(doneButton);
 
     saveButton.setButtonText("Save");
+    stylePrimaryButton(saveButton);
     saveButton.onClick = [this] { chooseSaveFile(); };
     addAndMakeVisible(saveButton);
 
@@ -30,7 +31,7 @@ KitEditor::KitEditor(SettingsStore& settingsToUse)
     addAndMakeVisible(addButton);
 
     statusLabel.setFont(juce::FontOptions(12.0f));
-    statusLabel.setColour(juce::Label::textColourId, accentColour);
+    statusLabel.setColour(juce::Label::textColourId, mutedTextColour);
     statusLabel.setJustificationType(juce::Justification::centredLeft);
     addAndMakeVisible(statusLabel);
 
@@ -88,11 +89,11 @@ bool KitEditor::handleMidiNote(int note) {
 }
 
 void KitEditor::paint(juce::Graphics& g) {
-    g.fillAll(juce::Colour(0xff15171c));
-    g.setColour(accentColour);
-    g.setFont(17.0f);
+    g.fillAll(graphBackgroundColour);
+    g.setColour(textColour);
+    g.setFont(juce::Font(juce::FontOptions(17.0f)).boldened());
     g.drawText("Drum Kit", titleArea, juce::Justification::centredLeft);
-    g.setColour(juce::Colour(0xff30363d));
+    g.setColour(borderColour);
     g.drawHorizontalLine(47, 0.0f, static_cast<float>(getWidth()));
 }
 

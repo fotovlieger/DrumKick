@@ -11,8 +11,8 @@ KitEditor::KitList::KitList(KitEditor& ownerToUse) : owner(ownerToUse) {
     noteEditor.setInputRestrictions(3, "0123456789");
     noteEditor.setIndents(2, 0);
     noteEditor.setColour(juce::TextEditor::backgroundColourId, juce::Colour(0xff181c23));
-    noteEditor.setColour(juce::TextEditor::textColourId, accentColour);
-    noteEditor.setColour(juce::TextEditor::outlineColourId, accentColour);
+    noteEditor.setColour(juce::TextEditor::textColourId, textColour);
+    noteEditor.setColour(juce::TextEditor::outlineColourId, borderColour);
     noteEditor.setColour(juce::TextEditor::focusedOutlineColourId, accentColour);
     noteEditor.setColour(juce::TextEditor::highlightColourId, juce::Colour(0xff2e4a6b));
     noteEditor.onReturnKey = [this] { commitNoteEdit(); };
@@ -44,7 +44,7 @@ void KitEditor::KitList::cancelNoteEdit() {
 }
 
 void KitEditor::KitList::paint(juce::Graphics& g) {
-    g.fillAll(juce::Colour(0xff15171c));
+    g.fillAll(graphBackgroundColour);
 
     if (owner.kit.empty()) {
         g.setColour(accentColour);
@@ -63,7 +63,7 @@ void KitEditor::KitList::paint(juce::Graphics& g) {
         const bool learning = row == owner.learnIndex;
         const bool dragging = row == draggingIndex;
         const auto rowArea = rowBounds(row).reduced(6, 2).toFloat();
-        auto background = learning ? juce::Colour(0xff24384f) : juce::Colour(0xff20242c);
+        auto background = learning ? juce::Colour(0xff24384f) : panelBackgroundColour;
 
         if (! enabled)
             background = background.darker(0.25f);
@@ -74,7 +74,7 @@ void KitEditor::KitList::paint(juce::Graphics& g) {
         g.setColour(background);
         g.fillRoundedRectangle(rowArea, 6.0f);
         g.setColour(learning ? accentColour
-                             : (dragging ? juce::Colour(0xff8b93a3) : juce::Colour(0xff30363d)));
+                             : (dragging ? juce::Colour(0xff8b93a3) : borderColour));
         g.drawRoundedRectangle(rowArea, 6.0f, 1.0f);
 
         auto tickBox = tick.withSizeKeepingCentre(18, 18).toFloat();
@@ -101,7 +101,7 @@ void KitEditor::KitList::paint(juce::Graphics& g) {
             g.drawLine(cx - 5.0f, cy + static_cast<float>(dy),
                        cx + 5.0f, cy + static_cast<float>(dy), 1.5f);
 
-        g.setColour(enabled ? accentColour : accentColour.withAlpha(0.45f));
+        g.setColour(enabled ? textColour : mutedTextColour.withAlpha(0.6f));
         g.setFont(14.0f);
         g.drawText(drumkick::kitDrumName(owner.kit[static_cast<size_t>(row)]),
                    name, juce::Justification::centredLeft, true);
@@ -117,7 +117,7 @@ void KitEditor::KitList::paint(juce::Graphics& g) {
                    note, juce::Justification::centred, false);
 
         const auto learnArea = learn.toFloat();
-        g.setColour(learning ? juce::Colour(0xff2e4a6b) : juce::Colour(0xff2b303a));
+        g.setColour(learning ? juce::Colour(0xff2e4a6b) : controlBackgroundColour);
         g.fillRoundedRectangle(learnArea, 5.0f);
         g.setColour(learning || enabled ? accentColour : accentColour.withAlpha(0.45f));
         g.drawRoundedRectangle(learnArea, 5.0f, 1.0f);
@@ -127,11 +127,11 @@ void KitEditor::KitList::paint(juce::Graphics& g) {
                    juce::Justification::centred, false);
 
         const auto deleteArea = del.toFloat();
-        g.setColour(juce::Colour(0xff34272b));
+        g.setColour(juce::Colour(0xff2a2226));
         g.fillRoundedRectangle(deleteArea, 5.0f);
-        g.setColour(accentColour);
+        g.setColour(dangerColour.withAlpha(enabled ? 0.7f : 0.35f));
         g.drawRoundedRectangle(deleteArea, 5.0f, 1.0f);
-        g.setColour(enabled ? accentColour : accentColour.withAlpha(0.45f));
+        g.setColour(enabled ? dangerColour : dangerColour.withAlpha(0.35f));
         g.setFont(15.0f);
         g.drawText(juce::String::fromUTF8("\xc3\x97"), del,
                    juce::Justification::centred, false);

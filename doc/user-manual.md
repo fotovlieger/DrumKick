@@ -1,6 +1,6 @@
 # DrumKick User Manual
 
-DrumKick is a drum practice and timing monitor for Android and desktop. It listens to MIDI drum hits, plots them on a scrolling timeline with a metronome and practice grid, and measures how tightly you played against the beat or an active practice pattern. DrumKick does not synthesize drum sounds; it plays metronome or pattern clicks while you play an electronic drum kit or MIDI pads.
+DrumKick is a drum practice and timing monitor for Android, Linux and Windows. It listens to MIDI drum hits, plots them on a scrolling timeline with a metronome and practice grid, and measures how tightly you played against the beat or an active practice pattern. DrumKick does not synthesize drum sounds; it plays metronome or pattern clicks while you play an electronic drum kit or MIDI pads.
 
 This manual describes DrumKick **v0.2.3**. The screenshots use the default kit with `Samples/lesson_1.drumsess` and `Samples/pattern_1.drumpat` loaded.
 

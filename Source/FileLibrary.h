@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <vector>
 
 #include <juce_audio_utils/juce_audio_utils.h>
 
@@ -35,6 +36,11 @@ void chooseLibraryFile(const SettingsStore& settings, const juce::String& subfol
                        const juce::String& suggestedName, const juce::String& expectedExtension,
                        juce::Component* parent, std::unique_ptr<juce::FileChooser>& chooserSlot,
                        std::function<void(LibraryFile)> callback);
+std::vector<juce::String> listLibraryFiles(const SettingsStore& settings,
+                                           const juce::String& subfolder,
+                                           const juce::String& extension);
+LibraryFile libraryFileInSubfolder(const SettingsStore& settings, const juce::String& subfolder,
+                                   const juce::String& fileName, bool createIfMissing);
 LibraryFile libraryFileFromReference(const juce::String& reference);
 bool libraryFileExists(const LibraryFile& file);
 bool readLibraryFile(const LibraryFile& file, juce::String& textOut);

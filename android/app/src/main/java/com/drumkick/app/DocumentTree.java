@@ -11,6 +11,9 @@ import android.provider.DocumentsContract;
 import java.io.File;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 public final class DocumentTree
 {
@@ -121,6 +124,50 @@ public final class DocumentTree
         {
             return null;
         }
+    }
+
+    public static String[] listChildren (Context context, String parentUriString, String suffix)
+    {
+        final List<String> names = new ArrayList<>();
+
+        if (context == null || parentUriString == null)
+            return new String[0];
+
+        try
+        {
+            final Uri parentUri = Uri.parse (parentUriString);
+            final String parentId = DocumentsContract.getDocumentId (parentUri);
+            final Uri childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree (parentUri, parentId);
+            final String[] columns = {
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE
+            };
+
+            try (Cursor cursor = context.getContentResolver().query (childrenUri, columns,
+                                                                     null, null, null))
+            {
+                if (cursor != null)
+                {
+                    while (cursor.moveToNext())
+                    {
+                        final String name = cursor.getString (0);
+                        final String mime = cursor.getString (1);
+
+                        if (name == null || DocumentsContract.Document.MIME_TYPE_DIR.equals (mime))
+                            continue;
+
+                        if (suffix == null || suffix.isEmpty() || name.endsWith (suffix))
+                            names.add (name);
+                    }
+                }
+            }
+        }
+        catch (Exception ignored)
+        {
+        }
+
+        Collections.sort (names, String.CASE_INSENSITIVE_ORDER);
+        return names.toArray (new String[0]);
     }
 
     public static String findChild (Context context, String parentUriString, String displayName)

@@ -1,6 +1,9 @@
 #include "FileLibrary.h"
 
+#include <algorithm>
+
 #include "BundledSamples.h"
+#include "UiComponents.h"
 
 #if JUCE_ANDROID
  #include <jni.h>
@@ -302,6 +305,62 @@ namespace {
             });
     }
 
+    std::vector<juce::String> listChildrenNames(const juce::String& parentUri,
+                                                const juce::String& suffix) {
+        std::vector<juce::String> names;
+        auto* env = juce::getEnv();
+
+        if (env == nullptr || parentUri.isEmpty())
+            return names;
+
+        auto* cls = env->FindClass("com/drumkick/app/DocumentTree");
+
+        if (cls == nullptr) {
+            env->ExceptionClear();
+            return names;
+        }
+
+        const auto method = env->GetStaticMethodID(
+            cls, "listChildren",
+            "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)[Ljava/lang/String;");
+
+        if (method == nullptr) {
+            env->ExceptionClear();
+            env->DeleteLocalRef(cls);
+            return names;
+        }
+
+        auto context = juce::getAppContext();
+        auto uri = juce::javaString(parentUri);
+        auto ext = juce::javaString(suffix);
+        auto* array = static_cast<jobjectArray>(env->CallStaticObjectMethod(
+            cls, method, context.get(), uri.get(), ext.get()));
+
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            array = nullptr;
+        }
+
+        if (array != nullptr) {
+            const auto count = env->GetArrayLength(array);
+
+            for (jsize i = 0; i < count; ++i) {
+                auto element = juce::LocalRef<jstring>(
+                    static_cast<jstring>(env->GetObjectArrayElement(array, i)));
+
+                if (element != nullptr)
+                    names.push_back(juce::juceString(env, element.get()));
+            }
+
+            env->DeleteLocalRef(array);
+        }
+
+        env->DeleteLocalRef(cls);
+        return names;
+    }
+
+    std::unique_ptr<LibraryFileDialog> activeLibraryFileDialog;
+
     juce::AndroidDocument findChildByName(const juce::AndroidDocument& parent,
                                          const juce::String& name) {
         const auto uri = findChildUri(parent, name);
@@ -545,42 +604,82 @@ void drumkick::chooseLibraryFile(const SettingsStore& settings, const juce::Stri
                                  std::unique_ptr<juce::FileChooser>& chooserSlot,
                                  std::function<void(LibraryFile)> callback) {
    #if JUCE_ANDROID
-    juce::ignoreUnused(parent, chooserSlot);
-    auto initial = subfolderUri(storedLibraryReference(settings), subfolder);
+    juce::ignoreUnused(chooserSlot);
 
-    if (initial.isEmpty())
-        initial = documentsFolderUri("DrumKit/" + subfolder);
+    auto files = listLibraryFiles(settings, subfolder, expectedExtension);
+    auto launchOther = [settings, subfolder, saveMode, suggestedName, expectedExtension, callback]() {
+        auto initial = subfolderUri(storedLibraryReference(settings), subfolder);
 
-    const auto action = saveMode ? juce::String("android.intent.action.CREATE_DOCUMENT")
-                                 : juce::String("android.intent.action.OPEN_DOCUMENT");
-    const auto mime = saveMode ? juce::String("application/json") : juce::String("*/*");
-    launchAndroidPicker(
-        action, mime, initial, saveMode ? suggestedName : juce::String(), true,
-        [callback, expectedExtension](const juce::URL& url) {
-            if (url == juce::URL()) {
-                callback({});
-                return;
-            }
+        if (initial.isEmpty())
+            initial = documentsFolderUri("DrumKit/" + subfolder);
 
-            juce::AndroidDocumentPermission::takePersistentReadWriteAccess(url);
-            auto doc = documentForReference(url.toString(true));
-
-            if (! doc.hasValue()) {
-                callback({});
-                return;
-            }
-
-            auto name = doc.getInfo().getName();
-
-            if (expectedExtension.isNotEmpty() && ! name.endsWithIgnoreCase(expectedExtension)) {
-                if (doc.renameTo(name + expectedExtension)) {
-                    name = doc.getInfo().getName();
-                    juce::AndroidDocumentPermission::takePersistentReadWriteAccess(doc.getUrl());
+        const auto action = saveMode ? juce::String("android.intent.action.CREATE_DOCUMENT")
+                                     : juce::String("android.intent.action.OPEN_DOCUMENT");
+        const auto mime = saveMode ? juce::String("application/json") : juce::String("*/*");
+        launchAndroidPicker(
+            action, mime, initial, saveMode ? suggestedName : juce::String(), true,
+            [callback, expectedExtension](const juce::URL& url) {
+                if (url == juce::URL()) {
+                    callback({});
+                    return;
                 }
-            }
 
-            callback({ name, doc.getUrl().toString(true) });
+                juce::AndroidDocumentPermission::takePersistentReadWriteAccess(url);
+                auto doc = documentForReference(url.toString(true));
+
+                if (! doc.hasValue()) {
+                    callback({});
+                    return;
+                }
+
+                auto name = doc.getInfo().getName();
+
+                if (expectedExtension.isNotEmpty() && ! name.endsWithIgnoreCase(expectedExtension)) {
+                    if (doc.renameTo(name + expectedExtension)) {
+                        name = doc.getInfo().getName();
+                        juce::AndroidDocumentPermission::takePersistentReadWriteAccess(doc.getUrl());
+                    }
+                }
+
+                callback({ name, doc.getUrl().toString(true) });
+            });
+    };
+
+    if (parent == nullptr) {
+        callback({});
+        return;
+    }
+
+    auto cleanup = [] {
+        juce::MessageManager::callAsync([] {
+            activeLibraryFileDialog.reset();
         });
+    };
+
+    auto dialog = std::make_unique<LibraryFileDialog>(
+        saveMode ? juce::String("Save File") : juce::String("Open File"), files, saveMode,
+        [settings, subfolder, expectedExtension, saveMode, callback, cleanup](
+            const juce::String& rawName) {
+            auto name = rawName;
+
+            if (expectedExtension.isNotEmpty() && ! name.endsWithIgnoreCase(expectedExtension))
+                name += expectedExtension;
+
+            callback(libraryFileInSubfolder(settings, subfolder, name, saveMode));
+            cleanup();
+        },
+        [launchOther, cleanup] {
+            launchOther();
+            cleanup();
+        },
+        cleanup);
+
+    if (saveMode && suggestedName.isNotEmpty())
+        dialog->setInitialName(suggestedName);
+
+    activeLibraryFileDialog = std::move(dialog);
+    parent->addAndMakeVisible(*activeLibraryFileDialog);
+    activeLibraryFileDialog->open(*parent);
    #else
     const auto rootRef = storedLibraryReference(settings);
     const auto base = rootRef.isNotEmpty() ? juce::File(rootRef) : defaultLibraryDirectory();
@@ -614,6 +713,75 @@ void drumkick::chooseLibraryFile(const SettingsStore& settings, const juce::Stri
 
             callback({ file.getFileName(), file.getFullPathName() });
         });
+   #endif
+}
+
+std::vector<juce::String> drumkick::listLibraryFiles(const SettingsStore& settings,
+                                                    const juce::String& subfolder,
+                                                    const juce::String& extension) {
+   #if JUCE_ANDROID
+    const auto parentUri = subfolderUri(storedLibraryReference(settings), subfolder);
+    return listChildrenNames(parentUri, extension);
+   #else
+    const auto rootRef = storedLibraryReference(settings);
+    const auto base = rootRef.isNotEmpty() ? juce::File(rootRef) : defaultLibraryDirectory();
+    const auto dir = base.getChildFile(subfolder);
+    std::vector<juce::String> names;
+    juce::Array<juce::File> found;
+    const auto pattern = extension.isEmpty() ? juce::String("*")
+                                             : juce::String("*") + extension;
+    dir.findChildFiles(found, juce::File::findFiles, false, pattern);
+
+    for (const auto& file : found)
+        names.push_back(file.getFileName());
+
+    std::sort(names.begin(), names.end(), [](const juce::String& a, const juce::String& b) {
+        return a.compareIgnoreCase(b) < 0;
+    });
+    return names;
+   #endif
+}
+
+drumkick::LibraryFile drumkick::libraryFileInSubfolder(const SettingsStore& settings,
+                                                       const juce::String& subfolder,
+                                                       const juce::String& fileName,
+                                                       bool createIfMissing) {
+   #if JUCE_ANDROID
+    const auto parentUri = subfolderUri(storedLibraryReference(settings), subfolder);
+
+    if (parentUri.isEmpty())
+        return {};
+
+    auto parent = juce::AndroidDocument::fromDocument(juce::URL(parentUri));
+
+    if (! parent.hasValue())
+        return {};
+
+    auto existing = findChildByName(parent, fileName);
+
+    if (existing.hasValue())
+        return { existing.getInfo().getName(), existing.getUrl().toString(true) };
+
+    if (! createIfMissing)
+        return {};
+
+    auto created = parent.createChildDocumentWithTypeAndName("application/json", fileName);
+
+    if (! created.hasValue())
+        return {};
+
+    return { created.getInfo().getName(), created.getUrl().toString(true) };
+   #else
+    const auto rootRef = storedLibraryReference(settings);
+    const auto base = rootRef.isNotEmpty() ? juce::File(rootRef) : defaultLibraryDirectory();
+    const auto dir = base.getChildFile(subfolder);
+    dir.createDirectory();
+    const auto file = dir.getChildFile(fileName);
+
+    if (! createIfMissing && ! file.existsAsFile())
+        return {};
+
+    return { file.getFileName(), file.getFullPathName() };
    #endif
 }
 

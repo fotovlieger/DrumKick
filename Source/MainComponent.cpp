@@ -7,7 +7,7 @@
 #include <cmath>
 
 #ifndef JUCE_APPLICATION_VERSION_STRING
-#define JUCE_APPLICATION_VERSION_STRING "0.1.101"
+#define JUCE_APPLICATION_VERSION_STRING "0.2.0"
 #endif
 
 namespace {
@@ -700,7 +700,7 @@ void MainComponent::chooseLibraryDirectory(bool copySamples) {
 void MainComponent::launchLibraryDirectoryChooser(bool copySamples) {
     juce::Component::SafePointer<MainComponent> safeThis(this);
     drumkick::chooseLibraryFolder(
-        settings, this, sessionFileChooser,
+        settings, &uiRoot, sessionFileChooser,
         [safeThis, copySamples](const juce::String& reference) {
             if (safeThis == nullptr)
                 return;
@@ -782,7 +782,7 @@ void MainComponent::chooseSaveAsSession() {
     const auto name = juce::Time::getCurrentTime().formatted("%Y%m%d_%H%M%S") + ".drumsess";
     juce::Component::SafePointer<MainComponent> safeThis(this);
     drumkick::chooseLibraryFile(
-        settings, "Sessions", true, name, ".drumsess", this, sessionFileChooser,
+        settings, "Sessions", true, name, ".drumsess", &uiRoot, sessionFileChooser,
         [safeThis](drumkick::LibraryFile file) {
             if (safeThis == nullptr || ! file.isValid())
                 return;
@@ -794,7 +794,7 @@ void MainComponent::chooseSaveAsSession() {
 void MainComponent::chooseLoadSessionFile() {
     juce::Component::SafePointer<MainComponent> safeThis(this);
     drumkick::chooseLibraryFile(
-        settings, "Sessions", false, {}, ".drumsess", this, sessionFileChooser,
+        settings, "Sessions", false, {}, ".drumsess", &uiRoot, sessionFileChooser,
         [safeThis](drumkick::LibraryFile file) {
             if (safeThis == nullptr || ! drumkick::libraryFileExists(file))
                 return;

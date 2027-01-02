@@ -4,6 +4,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 
 #include <functional>
+#include <vector>
 
 #include "DrumLogic.h"
 
@@ -154,9 +155,7 @@ public:
 
 class MetronomeButton : public juce::Button {
 public:
-    MetronomeButton() : juce::Button("Metronome") {
-        setColour(juce::ComboBox::outlineColourId, accentColour.withAlpha(0.45f));
-    }
+    MetronomeButton() : juce::Button("Metronome") {}
 
     void setModeLabel(const juce::String& text) {
         if (modeLabel == text)
@@ -169,10 +168,8 @@ public:
     void paintButton(juce::Graphics& g, bool shouldDrawButtonAsHighlighted,
                      bool shouldDrawButtonAsDown) override {
         const auto bounds = getLocalBounds().toFloat();
-        const bool active = getToggleState();
-        const auto background = active ? juce::Colour(0xff3b3323)
-                                       : findColour(juce::TextButton::buttonColourId);
-        getLookAndFeel().drawButtonBackground(g, *this, background,
+        getLookAndFeel().drawButtonBackground(g, *this,
+                                              findColour(juce::TextButton::buttonColourId),
                                               shouldDrawButtonAsHighlighted, shouldDrawButtonAsDown);
 
         const float iconWidth = bounds.getWidth() * 0.30f;
@@ -180,7 +177,7 @@ public:
         const float cy = bounds.getCentreY();
         const float bodyW = juce::jmin(iconWidth * 0.85f, bounds.getHeight() * 0.45f);
         const float bodyH = bounds.getHeight() * 0.58f;
-        g.setColour(accentColour);
+        g.setColour(textColour);
 
         juce::Path body;
         body.startNewSubPath(cx - bodyW * 0.62f, cy + bodyH * 0.5f);
@@ -206,7 +203,7 @@ public:
                    cx + bodyW * 0.75f, cy + bodyH * 0.5f, 1.6f);
 
         if (modeLabel.isNotEmpty()) {
-            g.setColour(accentColour);
+            g.setColour(textColour);
             g.setFont(juce::FontOptions(juce::jmin(16.0f, bounds.getHeight() * 0.6f)));
             g.drawText(modeLabel, bounds.getX() + iconWidth, bounds.getY(),
                        bounds.getWidth() - iconWidth, bounds.getHeight(),
@@ -220,9 +217,7 @@ private:
 
 class HamburgerButton : public juce::Button {
 public:
-    HamburgerButton() : juce::Button("Options") {
-        setColour(juce::ComboBox::outlineColourId, accentColour.withAlpha(0.45f));
-    }
+    HamburgerButton() : juce::Button("Options") {}
 
     void paintButton(juce::Graphics& g, bool shouldDrawButtonAsHighlighted,
                      bool shouldDrawButtonAsDown) override {
@@ -235,7 +230,7 @@ public:
         const float cy = bounds.getCentreY();
         const float halfW = juce::jmin(bounds.getWidth() * 0.30f, 9.0f);
         const float gap = juce::jmax(3.0f, bounds.getHeight() * 0.14f);
-        g.setColour(accentColour);
+        g.setColour(textColour);
 
         for (int i = -1; i <= 1; ++i) {
             const float y = cy + static_cast<float>(i) * gap;
@@ -468,6 +463,223 @@ private:
     juce::TextButton& loadButton;
     juce::TextButton& clearButton;
     juce::TextButton closeButton;
+    juce::Rectangle<int> panel;
+    juce::Rectangle<int> titleArea;
+};
+
+
+class LibraryFileDialog : public juce::Component, private juce::ListBoxModel {
+public:
+    LibraryFileDialog(juce::String dialogTitle, std::vector<juce::String> fileNames,
+                      bool shouldSave, std::function<void(const juce::String&)> chosen,
+                      std::function<void()> other, std::function<void()> dismissed)
+        : title(std::move(dialogTitle)), files(std::move(fileNames)), saveMode(shouldSave),
+          onChosen(std::move(chosen)), onOther(std::move(other)),
+          onDismissed(std::move(dismissed)) {
+        setWantsKeyboardFocus(true);
+        listBox.setModel(this);
+        listBox.setRowHeight(38);
+        listBox.setMultipleSelectionEnabled(false);
+        listBox.setColour(juce::ListBox::backgroundColourId, juce::Colours::transparentBlack);
+        listBox.setColour(juce::ListBox::outlineColourId, borderColour);
+        addAndMakeVisible(listBox);
+
+        if (saveMode) {
+            fileNameEditor.setFont(juce::FontOptions(14.0f));
+            fileNameEditor.setColour(juce::TextEditor::backgroundColourId, controlBackgroundColour);
+            fileNameEditor.setColour(juce::TextEditor::textColourId, textColour);
+            fileNameEditor.setColour(juce::TextEditor::outlineColourId, borderColour);
+            fileNameEditor.setColour(juce::TextEditor::focusedOutlineColourId, accentColour);
+            fileNameEditor.setColour(juce::TextEditor::highlightColourId, accentColour.withAlpha(0.3f));
+            fileNameEditor.setTextToShowWhenEmpty("File name", mutedTextColour);
+            fileNameEditor.onReturnKey = [this] { finish(1); };
+            addAndMakeVisible(fileNameEditor);
+        }
+
+        okButton.setButtonText(saveMode ? "Save" : "Open");
+        stylePrimaryButton(okButton);
+        okButton.onClick = [this] { finish(1); };
+        addAndMakeVisible(okButton);
+
+        otherButton.setButtonText("Other Location...");
+        otherButton.onClick = [this] { finish(2); };
+        addAndMakeVisible(otherButton);
+
+        cancelButton.setButtonText("Cancel");
+        cancelButton.onClick = [this] { finish(0); };
+        addAndMakeVisible(cancelButton);
+
+        if (! files.empty())
+            listBox.selectRow(0);
+    }
+
+    ~LibraryFileDialog() override {
+        listBox.setModel(nullptr);
+    }
+
+    void setInitialName(const juce::String& name) {
+        if (saveMode) {
+            fileNameEditor.setText(name, true);
+            fileNameEditor.selectAll();
+        }
+    }
+
+    void open(juce::Component& owner) {
+        setBounds(owner.getLocalBounds());
+        setVisible(true);
+        toFront(true);
+        juce::Component::SafePointer<LibraryFileDialog> safeThis(this);
+        enterModalState(true,
+                        juce::ModalCallbackFunction::create([safeThis](int) {
+                            if (safeThis != nullptr) {
+                                safeThis->setVisible(false);
+
+                                if (safeThis->onDismissed)
+                                    safeThis->onDismissed();
+                            }
+                        }),
+                        false);
+    }
+
+    void paint(juce::Graphics& g) override {
+        g.fillAll(juce::Colours::black.withAlpha(0.55f));
+        g.setColour(panelBackgroundColour);
+        g.fillRoundedRectangle(panel.toFloat(), 8.0f);
+        g.setColour(borderColour);
+        g.drawRoundedRectangle(panel.toFloat().reduced(0.5f), 8.0f, 1.0f);
+        g.setColour(textColour);
+        g.setFont(juce::Font(juce::FontOptions(17.0f)).boldened());
+        g.drawText(title, titleArea, juce::Justification::centredLeft);
+    }
+
+    void resized() override {
+        const int panelWidth = juce::jmin(juce::jmax(320, getWidth() - 40), 560);
+        const int panelHeight = juce::jmin(juce::jmax(260, getHeight() - 40), 560);
+        panel = getLocalBounds().withSizeKeepingCentre(panelWidth, panelHeight);
+        auto area = panel.reduced(18);
+        titleArea = area.removeFromTop(28);
+        area.removeFromTop(8);
+
+        auto bottom = area.removeFromBottom(saveMode ? 86 : 48);
+
+        if (saveMode) {
+            fileNameEditor.setBounds(bottom.removeFromTop(38));
+            bottom.removeFromTop(8);
+        }
+
+        auto buttons = bottom.removeFromTop(40);
+        cancelButton.setBounds(buttons.removeFromRight(90));
+        buttons.removeFromRight(8);
+        otherButton.setBounds(buttons.removeFromRight(156));
+        buttons.removeFromRight(8);
+        okButton.setBounds(buttons.removeFromRight(90));
+        listBox.setBounds(area.reduced(0, 4));
+    }
+
+    void mouseDown(const juce::MouseEvent& e) override {
+        if (! panel.contains(e.getPosition()))
+            finish(0);
+    }
+
+private:
+    int getNumRows() override {
+        return static_cast<int>(files.size());
+    }
+
+    void paintListBoxItem(int row, juce::Graphics& g, int width, int height,
+                          bool rowIsSelected) override {
+        if (row < 0 || row >= static_cast<int>(files.size()))
+            return;
+
+        const auto area = juce::Rectangle<int>(0, 0, width, height).reduced(2).toFloat();
+        g.setColour(rowIsSelected ? accentColour.withAlpha(0.22f) : controlBackgroundColour);
+        g.fillRoundedRectangle(area, 5.0f);
+        g.setColour(rowIsSelected ? accentColour.withAlpha(0.55f) : borderColour);
+        g.drawRoundedRectangle(area, 5.0f, 1.0f);
+        g.setColour(textColour);
+        g.setFont(juce::FontOptions(14.0f));
+        g.drawText(files[static_cast<size_t>(row)],
+                   juce::Rectangle<int>(0, 0, width, height).reduced(12, 0),
+                   juce::Justification::centredLeft, true);
+    }
+
+    void listBoxItemClicked(int row, const juce::MouseEvent&) override {
+        if (saveMode && row >= 0 && row < static_cast<int>(files.size()))
+            fileNameEditor.setText(files[static_cast<size_t>(row)], true);
+    }
+
+    void listBoxItemDoubleClicked(int row, const juce::MouseEvent&) override {
+        if (row < 0 || row >= static_cast<int>(files.size()))
+            return;
+
+        listBox.selectRow(row);
+
+        if (saveMode)
+            fileNameEditor.setText(files[static_cast<size_t>(row)], true);
+
+        finish(1);
+    }
+
+    void finish(int result) {
+        if (finished)
+            return;
+
+        if (result == 1) {
+            juce::String name;
+
+            if (saveMode) {
+                name = fileNameEditor.getText().trim();
+
+                if (name.isEmpty() || name.containsAnyOf("/\\"))
+                    return;
+            }
+            else {
+                const int row = listBox.getSelectedRow();
+
+                if (row < 0 || row >= static_cast<int>(files.size()))
+                    return;
+
+                name = files[static_cast<size_t>(row)];
+            }
+
+            finished = true;
+            const auto callback = onChosen;
+            close();
+
+            if (callback)
+                callback(name);
+        }
+        else if (result == 2) {
+            finished = true;
+            const auto callback = onOther;
+            close();
+
+            if (callback)
+                callback();
+        }
+        else {
+            finished = true;
+            close();
+        }
+    }
+
+    void close() {
+        exitModalState(0);
+        setVisible(false);
+    }
+
+    juce::String title;
+    std::vector<juce::String> files;
+    bool saveMode = false;
+    bool finished = false;
+    std::function<void(const juce::String&)> onChosen;
+    std::function<void()> onOther;
+    std::function<void()> onDismissed;
+    juce::ListBox listBox;
+    juce::TextEditor fileNameEditor;
+    juce::TextButton okButton;
+    juce::TextButton otherButton;
+    juce::TextButton cancelButton;
     juce::Rectangle<int> panel;
     juce::Rectangle<int> titleArea;
 };

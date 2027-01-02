@@ -65,6 +65,7 @@ add_library(juce_jni SHARED
     "${CMAKE_CURRENT_SOURCE_DIR}/../../Source/MainComponentAudio.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../Source/MainComponentMidi.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../Source/MidiBridge.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../Source/FileLibrary.cpp"
     ${JUCE_SOURCES}
 )
 
@@ -77,7 +78,7 @@ target_compile_definitions(juce_jni PRIVATE
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_APPLICATION_NAME_STRING="DrumKick"
-    JUCE_APPLICATION_VERSION_STRING="0.1.97"
+    JUCE_APPLICATION_VERSION_STRING="0.1.101"
     JUCE_DISABLE_JUCE_VERSION_PRINTING=1
     ${JUCE_MODULE_DEFS}
 )

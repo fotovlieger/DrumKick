@@ -2,6 +2,7 @@
 #include "KitEditor.h"
 
 #include "UiComponents.h"
+#include "FileLibrary.h"
 
 #include <algorithm>
 #include <memory>
@@ -261,44 +262,6 @@ void KitEditor::addDrum(int catalogIndex) {
     setStatus("Added " + name + " (note " + juce::String(note) + ").");
 }
 
-bool KitEditor::useNativeFileChooser() const {
-   #if JUCE_ANDROID
-    return false;
-   #else
-    return true;
-   #endif
-}
-
-juce::File KitEditor::defaultKitDirectory() const {
-    auto dir = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
-                   .getChildFile("kits");
-    dir.createDirectory();
-    return dir;
-}
-
-juce::File KitEditor::rememberedDirectory() const {
-    const auto saved = settings.getValue("kitDirectory", "");
-
-    if (saved.isNotEmpty()) {
-        juce::File dir(saved);
-
-        if (dir.isDirectory())
-            return dir;
-    }
-
-    return defaultKitDirectory();
-}
-
-void KitEditor::rememberDirectoryOf(const juce::File& file) {
-    const auto parent = file.getParentDirectory();
-
-    if (parent == juce::File())
-        return;
-
-    settings.setValue("kitDirectory", parent.getFullPathName());
-    settings.saveIfNeeded();
-}
-
 juce::String KitEditor::serializeKitFile() const {
     juce::DynamicObject::Ptr root = new juce::DynamicObject();
     root->setProperty("format", "DrumKickKit");
@@ -394,69 +357,43 @@ bool KitEditor::loadKitFile(const juce::String& json) {
 }
 
 void KitEditor::chooseSaveFile() {
-    const auto dir = rememberedDirectory();
     const auto name = juce::Time::getCurrentTime().formatted("%Y%m%d_%H%M%S") + ".drumkit";
-    fileChooser = std::make_unique<juce::FileChooser>("Save drum kit", dir.getChildFile(name),
-                                                      "*.drumkit", useNativeFileChooser(),
-                                                      false, this);
-    // The chooser callback can fire after this component is gone; SafePointer
-    // guards against that.
     juce::Component::SafePointer<KitEditor> safeThis(this);
-    fileChooser->launchAsync(juce::FileBrowserComponent::saveMode
-                                 | juce::FileBrowserComponent::canSelectFiles
-                                 | juce::FileBrowserComponent::warnAboutOverwriting,
-                             [safeThis](const juce::FileChooser& chooser) {
-                                 if (safeThis == nullptr)
-                                     return;
+    drumkick::chooseLibraryFile(
+        settings, "Kits", true, name, ".drumkit", this, fileChooser,
+        [safeThis](drumkick::LibraryFile file) {
+            if (safeThis == nullptr || ! file.isValid())
+                return;
 
-                                 auto file = chooser.getResult();
+            if (! drumkick::writeLibraryFile(file, safeThis->serializeKitFile())) {
+                juce::AlertWindow::showMessageBoxAsync(
+                    juce::MessageBoxIconType::WarningIcon, "Save failed",
+                    "Could not write " + file.name, "OK", safeThis.getComponent());
+                return;
+            }
 
-                                 if (file == juce::File())
-                                     return;
-
-                                 if (file.getFileExtension().isEmpty())
-                                     file = file.withFileExtension(".drumkit");
-
-                                 safeThis->rememberDirectoryOf(file);
-
-                                 if (! file.replaceWithText(safeThis->serializeKitFile())) {
-                                     juce::AlertWindow::showMessageBoxAsync(
-                                         juce::MessageBoxIconType::WarningIcon, "Save failed",
-                                         "Could not write " + file.getFileName(), "OK",
-                                         safeThis.getComponent());
-                                     return;
-                                 }
-
-                                 safeThis->setStatus("Saved " + file.getFileName() + ".");
-                             });
+            safeThis->setStatus("Saved " + file.name + ".");
+        });
 }
 
 void KitEditor::chooseLoadFile() {
-    const auto dir = rememberedDirectory();
-    fileChooser = std::make_unique<juce::FileChooser>("Load drum kit", dir, "*.drumkit",
-                                                      useNativeFileChooser(), false, this);
     juce::Component::SafePointer<KitEditor> safeThis(this);
-    fileChooser->launchAsync(juce::FileBrowserComponent::openMode
-                                 | juce::FileBrowserComponent::canSelectFiles,
-                             [safeThis](const juce::FileChooser& chooser) {
-                                 if (safeThis == nullptr)
-                                     return;
+    drumkick::chooseLibraryFile(
+        settings, "Kits", false, {}, ".drumkit", this, fileChooser,
+        [safeThis](drumkick::LibraryFile file) {
+            if (safeThis == nullptr || ! drumkick::libraryFileExists(file))
+                return;
 
-                                 const auto file = chooser.getResult();
+            juce::String text;
 
-                                 if (! file.existsAsFile())
-                                     return;
+            if (! drumkick::readLibraryFile(file, text)
+                || ! safeThis->loadKitFile(text)) {
+                juce::AlertWindow::showMessageBoxAsync(
+                    juce::MessageBoxIconType::WarningIcon, "Load failed",
+                    "Could not read " + file.name, "OK", safeThis.getComponent());
+                return;
+            }
 
-                                 safeThis->rememberDirectoryOf(file);
-
-                                 if (! safeThis->loadKitFile(file.loadFileAsString())) {
-                                     juce::AlertWindow::showMessageBoxAsync(
-                                         juce::MessageBoxIconType::WarningIcon, "Load failed",
-                                         "Could not read " + file.getFileName(), "OK",
-                                         safeThis.getComponent());
-                                     return;
-                                 }
-
-                                 safeThis->setStatus("Loaded " + file.getFileName() + ".");
-                             });
+            safeThis->setStatus("Loaded " + file.name + ".");
+        });
 }

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "DrumLogic.h"
+#include "FileLibrary.h"
 #include "HitGraph.h"
 #include "KitEditor.h"
 #include "MidiBridge.h"
@@ -92,15 +93,18 @@ private:
     void timerCallback() override;
     juce::BorderSize<int> currentSafeAreaInsets() const;
     void resetSettings();
-    bool useNativeFileChooser() const;
-    juce::File getSessionsDirectory() const;
-    juce::File rememberedSessionDirectory() const;
-    void rememberSessionDirectoryOf(const juce::File& file);
+    void initialiseLibrary();
+    void showFirstUseLibraryDialog();
+    void chooseLibraryDirectory(bool copySamples);
+    void launchLibraryDirectoryChooser(bool copySamples);
+    void applyLibraryReference(const juce::String& reference, const juce::String& displayName,
+                               bool copySamples);
+    void updateLibraryLabel();
     void saveSession();
-    void saveSessionToFile(const juce::File& file);
+    void saveSessionToFile(const drumkick::LibraryFile& file);
     void chooseSaveAsSession();
     void chooseLoadSessionFile();
-    void loadSessionFile(const juce::File& file);
+    void loadSessionFile(const drumkick::LibraryFile& file);
     void updateGraphGrid();
     void applyPatternGridQuantum(int newQuantum);
     void updateWindowTitle();
@@ -128,9 +132,12 @@ private:
     juce::TextButton axisButton;
     juce::TextButton resetButton;
     juce::TextButton gridButton;
+    juce::TextButton folderButton;
+    juce::Label folderLabel;
     juce::Slider audioTrimSlider;
     juce::Slider midiDelaySlider;
-    OptionsDialog optionsDialog { meterButton, axisButton, resetButton, gridButton, audioTrimSlider, midiDelaySlider };
+    OptionsDialog optionsDialog { meterButton, axisButton, resetButton, gridButton,
+                                  folderButton, folderLabel, audioTrimSlider, midiDelaySlider };
     juce::TextButton saveButton;
     juce::TextButton saveAsButton;
     juce::TextButton loadButton;
@@ -173,8 +180,8 @@ private:
     bool barsMode = true;
     int gridQuantum = drumkick::defaultPatternGridQuantum;
     juce::String loadedSessionFileName;
-    juce::File currentSessionFile;
-    juce::File lastReadSessionFile;
+    drumkick::LibraryFile currentSessionFile;
+    drumkick::LibraryFile lastReadSessionFile;
     std::unique_ptr<juce::FileChooser> sessionFileChooser;
 
     MetroState metro;

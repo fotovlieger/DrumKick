@@ -6,6 +6,7 @@
 #include <cmath>
 
 #include "DrumLogic.h"
+#include "FileLibrary.h"
 #include "SettingsStore.h"
 #include "TimelineGraph.h"
 #include "TimelineMarkers.h"
@@ -129,14 +130,14 @@ public:
         const auto savedFile = settings.getValue("lastPatternFile", "");
 
         if (savedFile.isNotEmpty()) {
-            const juce::File file(savedFile);
+            const auto file = drumkick::libraryFileFromReference(savedFile);
 
-            if (file.existsAsFile())
+            if (drumkick::libraryFileExists(file))
                 currentFile = file;
         }
 
         dirty = settings.getBoolValue("lastPatternDirty", false)
-                || currentFile == juce::File();
+                || ! currentFile.isValid();
         repaint();
         return true;
     }
@@ -144,8 +145,8 @@ public:
     juce::String getStatusName() const {
         const bool starred = dirty && (! hits.empty() || markers.count() > 0);
 
-        if (currentFile != juce::File())
-            return currentFile.getFileName() + (starred ? " *" : "");
+        if (currentFile.isValid())
+            return currentFile.name + (starred ? " *" : "");
 
         if (starred)
             return "unsaved *";
@@ -163,8 +164,8 @@ public:
         g.setFont(juce::Font(juce::FontOptions(17.0f)).boldened());
         juce::String title = "Pattern";
 
-        if (currentFile != juce::File())
-            title += " - " + currentFile.getFileName();
+        if (currentFile.isValid())
+            title += " - " + currentFile.name;
 
         if (dirty && (! hits.empty() || markers.count() > 0))
             title += " *";
@@ -414,7 +415,7 @@ private:
 
     void persistPreviousPattern() {
         settings.setValue("lastPattern", serializePattern());
-        settings.setValue("lastPatternFile", currentFile.getFullPathName());
+        settings.setValue("lastPatternFile", currentFile.reference);
         settings.setValue("lastPatternDirty", dirty);
         settings.saveIfNeeded();
     }
@@ -657,7 +658,7 @@ private:
         }
 
         hits = std::move(importedHits);
-        currentFile = juce::File();
+        currentFile = {};
         dirty = true;
         persistPreviousPattern();
         fitViewToPattern();
@@ -671,49 +672,11 @@ private:
         return true;
     }
 
-    bool useNativeFileChooser() const {
-       #if JUCE_ANDROID
-        return false;
-       #else
-        return true;
-       #endif
-    }
-
-    juce::File defaultPatternDirectory() const {
-        auto dir = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
-                       .getChildFile("patterns");
-        dir.createDirectory();
-        return dir;
-    }
-
-    juce::File rememberedDirectory() const {
-        const auto saved = settings.getValue("patternDirectory", "");
-
-        if (saved.isNotEmpty()) {
-            juce::File dir(saved);
-
-            if (dir.isDirectory())
-                return dir;
-        }
-
-        return defaultPatternDirectory();
-    }
-
-    void rememberDirectoryOf(const juce::File& file) {
-        const auto parent = file.getParentDirectory();
-
-        if (parent == juce::File())
-            return;
-
-        settings.setValue("patternDirectory", parent.getFullPathName());
-        settings.saveIfNeeded();
-    }
-
-    void saveToFile(const juce::File& file) {
-        if (! file.replaceWithText(serializePattern())) {
+    void saveToFile(const drumkick::LibraryFile& file) {
+        if (! drumkick::writeLibraryFile(file, serializePattern())) {
             juce::AlertWindow::showMessageBoxAsync(
                 juce::MessageBoxIconType::WarningIcon, "Save failed",
-                "Could not write " + file.getFileName(), "OK", this);
+                "Could not write " + file.name, "OK", this);
             return;
         }
 
@@ -724,7 +687,7 @@ private:
     }
 
     void saveToCurrentOrPrompt() {
-        if (currentFile == juce::File()) {
+        if (! currentFile.isValid()) {
             chooseSaveAsFile();
             return;
         }
@@ -733,107 +696,59 @@ private:
     }
 
     void chooseSaveAsFile() {
-        const auto dir = rememberedDirectory();
         const auto name = juce::Time::getCurrentTime().formatted("%Y%m%d_%H%M%S") + ".drumpat";
-        fileChooser = std::make_unique<juce::FileChooser>("Save pattern", dir.getChildFile(name),
-                                                          "*.drumpat", useNativeFileChooser(),
-                                                          false, this);
         juce::Component::SafePointer<PatternEditor> safeThis(this);
-        fileChooser->launchAsync(juce::FileBrowserComponent::saveMode
-                                     | juce::FileBrowserComponent::canSelectFiles
-                                     | juce::FileBrowserComponent::warnAboutOverwriting,
-                                 [safeThis](const juce::FileChooser& chooser) {
-                                     if (safeThis == nullptr)
-                                         return;
+        drumkick::chooseLibraryFile(
+            settings, "Patterns", true, name, ".drumpat", this, fileChooser,
+            [safeThis](drumkick::LibraryFile file) {
+                if (safeThis == nullptr || ! file.isValid())
+                    return;
 
-                                     auto file = chooser.getResult();
-
-                                     if (file == juce::File())
-                                         return;
-
-                                     if (file.getFileExtension().isEmpty())
-                                         file = file.withFileExtension(".drumpat");
-
-                                     safeThis->rememberDirectoryOf(file);
-                                     safeThis->saveToFile(file);
-                                 });
-    }
-
-    juce::File sessionsDirectory() const {
-        const auto saved = settings.getValue("sessionDirectory", "");
-
-        if (saved.isNotEmpty()) {
-            juce::File dir(saved);
-
-            if (dir.isDirectory())
-                return dir;
-        }
-
-        return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
-            .getChildFile("sessions");
+                safeThis->saveToFile(file);
+            });
     }
 
     void chooseImportSessionFile() {
         clearPattern();
-        const auto dir = sessionsDirectory();
-        fileChooser = std::make_unique<juce::FileChooser>("Import session", dir, "*.drumsess",
-                                                          useNativeFileChooser(), false, this);
         juce::Component::SafePointer<PatternEditor> safeThis(this);
-        fileChooser->launchAsync(juce::FileBrowserComponent::openMode
-                                     | juce::FileBrowserComponent::canSelectFiles,
-                                 [safeThis](const juce::FileChooser& chooser) {
-                                     if (safeThis == nullptr)
-                                         return;
+        drumkick::chooseLibraryFile(
+            settings, "Sessions", false, {}, ".drumsess", this, fileChooser,
+            [safeThis](drumkick::LibraryFile file) {
+                if (safeThis == nullptr || ! drumkick::libraryFileExists(file))
+                    return;
 
-                                     const auto file = chooser.getResult();
+                juce::String text;
 
-                                     if (! file.existsAsFile())
-                                         return;
-
-                                     const auto parent = file.getParentDirectory();
-                                     safeThis->settings.setValue("sessionDirectory",
-                                                                 parent.getFullPathName());
-                                     safeThis->settings.saveIfNeeded();
-
-                                     if (! safeThis->importSession(file.loadFileAsString())) {
-                                         juce::AlertWindow::showMessageBoxAsync(
-                                             juce::MessageBoxIconType::WarningIcon,
-                                             "Import failed", "Could not read " + file.getFileName(),
-                                             "OK", safeThis.getComponent());
-                                     }
-                                 });
+                if (! drumkick::readLibraryFile(file, text)
+                    || ! safeThis->importSession(text)) {
+                    juce::AlertWindow::showMessageBoxAsync(
+                        juce::MessageBoxIconType::WarningIcon, "Import failed",
+                        "Could not read " + file.name, "OK", safeThis.getComponent());
+                }
+            });
     }
 
     void chooseLoadFile() {
-        const auto dir = rememberedDirectory();
-        fileChooser = std::make_unique<juce::FileChooser>("Load pattern", dir, "*.drumpat",
-                                                          useNativeFileChooser(), false, this);
         juce::Component::SafePointer<PatternEditor> safeThis(this);
-        fileChooser->launchAsync(juce::FileBrowserComponent::openMode
-                                     | juce::FileBrowserComponent::canSelectFiles,
-                                 [safeThis](const juce::FileChooser& chooser) {
-                                     if (safeThis == nullptr)
-                                         return;
+        drumkick::chooseLibraryFile(
+            settings, "Patterns", false, {}, ".drumpat", this, fileChooser,
+            [safeThis](drumkick::LibraryFile file) {
+                if (safeThis == nullptr || ! drumkick::libraryFileExists(file))
+                    return;
 
-                                     const auto file = chooser.getResult();
+                juce::String text;
 
-                                     if (! file.existsAsFile())
-                                         return;
-
-                                     safeThis->rememberDirectoryOf(file);
-
-                                     if (safeThis->loadPattern(file.loadFileAsString())) {
-                                         safeThis->currentFile = file;
-                                         safeThis->persistPreviousPattern();
-                                         safeThis->repaint();
-                                     }
-                                     else {
-                                         juce::AlertWindow::showMessageBoxAsync(
-                                             juce::MessageBoxIconType::WarningIcon, "Load failed",
-                                             "Could not read " + file.getFileName(), "OK",
-                                             safeThis.getComponent());
-                                     }
-                                 });
+                if (drumkick::readLibraryFile(file, text) && safeThis->loadPattern(text)) {
+                    safeThis->currentFile = file;
+                    safeThis->persistPreviousPattern();
+                    safeThis->repaint();
+                }
+                else {
+                    juce::AlertWindow::showMessageBoxAsync(
+                        juce::MessageBoxIconType::WarningIcon, "Load failed",
+                        "Could not read " + file.name, "OK", safeThis.getComponent());
+                }
+            });
     }
 
     SettingsStore& settings;
@@ -845,7 +760,7 @@ private:
     int gridQuantum = drumkick::defaultPatternGridQuantum;
     bool viewInitialised = false;
     std::unique_ptr<juce::FileChooser> fileChooser;
-    juce::File currentFile;
+    drumkick::LibraryFile currentFile;
     bool dirty = false;
     juce::TextButton loadButton;
     juce::TextButton saveButton;

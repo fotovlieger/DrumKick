@@ -37,13 +37,14 @@ target_sources(DrumKick PRIVATE
     Source/MainComponentAudio.cpp
     Source/MainComponentMidi.cpp
     Source/MidiBridge.cpp
+    Source/FileLibrary.cpp
 )
 
 target_compile_definitions(DrumKick PRIVATE
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:DrumKick,JUCE_PRODUCT_NAME>"
-    JUCE_APPLICATION_VERSION_STRING="0.1.97"
+    JUCE_APPLICATION_VERSION_STRING="0.1.101"
 )
 
 target_link_libraries(DrumKick PRIVATE

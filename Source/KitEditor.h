@@ -66,10 +66,6 @@ private:
     void deleteDrum(int row);
     void showAddMenu();
     void addDrum(int catalogIndex);
-    bool useNativeFileChooser() const;
-    juce::File defaultKitDirectory() const;
-    juce::File rememberedDirectory() const;
-    void rememberDirectoryOf(const juce::File& file);
     juce::String serializeKitFile() const;
     bool loadKitFile(const juce::String& json);
     void chooseSaveFile();

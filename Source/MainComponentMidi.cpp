@@ -48,10 +48,15 @@ void MainComponent::resetSimulation() {
 bool MainComponent::loadSimulationNotes() {
     simNotes.clear();
 
-    if (lastReadSessionFile == juce::File() || ! lastReadSessionFile.existsAsFile())
+    if (! lastReadSessionFile.isValid())
         return false;
 
-    const auto parsed = juce::JSON::parse(lastReadSessionFile.loadFileAsString());
+    juce::String text;
+
+    if (! drumkick::readLibraryFile(lastReadSessionFile, text))
+        return false;
+
+    const auto parsed = juce::JSON::parse(text);
     auto* root = parsed.getDynamicObject();
 
     if (root == nullptr || root->getProperty("format").toString() != "DrumKickSession")

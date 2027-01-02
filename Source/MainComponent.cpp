@@ -1,11 +1,13 @@
 // MainComponent UI construction, layout, sessions, kit updates and editor switching.
 #include "MainComponent.h"
 
+#include "FileLibrary.h"
+
 #include <algorithm>
 #include <cmath>
 
 #ifndef JUCE_APPLICATION_VERSION_STRING
-#define JUCE_APPLICATION_VERSION_STRING "0.1.95"
+#define JUCE_APPLICATION_VERSION_STRING "0.1.101"
 #endif
 
 namespace {
@@ -21,6 +23,10 @@ namespace {
 MainComponent::MainComponent() {
     gridOriginMs = juce::Time::getMillisecondCounterHiRes();
     addAndMakeVisible(uiRoot);
+
+    juce::FileChooser::registerCustomMimeTypeForFileExtension("application/json", "drumsess");
+    juce::FileChooser::registerCustomMimeTypeForFileExtension("application/json", "drumpat");
+    juce::FileChooser::registerCustomMimeTypeForFileExtension("application/json", "drumkit");
 
     auto& lookAndFeel = juce::LookAndFeel::getDefaultLookAndFeel();
     lookAndFeel.setColour(juce::Label::textColourId, textColour);
@@ -41,7 +47,7 @@ MainComponent::MainComponent() {
     const auto savedSession = settings.getValue("lastReadSessionFile", "");
 
     if (savedSession.isNotEmpty())
-        lastReadSessionFile = juce::File(savedSession);
+        lastReadSessionFile = drumkick::libraryFileFromReference(savedSession);
 
     const double savedBpm = juce::jlimit(40.0, 240.0, settings.getDoubleValue("bpm", 120.0));
     const int savedMeter = settings.getIntValue("meter", drumkick::beatsPerBar) == 3 ? 3 : drumkick::beatsPerBar;
@@ -216,8 +222,8 @@ MainComponent::MainComponent() {
         sessionDialog.close();
         graph.clearSession();
         loadedSessionFileName.clear();
-        currentSessionFile = juce::File();
-        lastReadSessionFile = juce::File();
+        currentSessionFile = {};
+        lastReadSessionFile = {};
         settings.removeValue("lastReadSessionFile");
         settings.saveIfNeeded();
         resetSimulation();
@@ -299,6 +305,17 @@ MainComponent::MainComponent() {
     timingLabel.setText("Metronome timing: stopped", juce::dontSendNotification);
     uiRoot.addAndMakeVisible(timingLabel);
 
+    folderLabel.setFont(juce::FontOptions(11.0f));
+    folderLabel.setColour(juce::Label::textColourId, mutedTextColour);
+    folderLabel.setJustificationType(juce::Justification::centredLeft);
+    folderLabel.setMinimumHorizontalScale(0.8f);
+    folderButton.setButtonText("Change Files Folder...");
+    folderButton.onClick = [this] {
+        optionsDialog.close();
+        chooseLibraryDirectory(! drumkick::hasStoredLibrary(settings));
+    };
+    updateLibraryLabel();
+
     uiRoot.addAndMakeVisible(graph);
     graph.setVisibleMs(savedZoom);
     graph.setKit(kit);
@@ -351,6 +368,10 @@ MainComponent::MainComponent() {
     juce::Timer::callAfterDelay(50, [safeThis] {
         if (safeThis != nullptr)
             safeThis->startAudioAndMidi();
+    });
+    juce::Timer::callAfterDelay(100, [safeThis] {
+        if (safeThis != nullptr)
+            safeThis->initialiseLibrary();
     });
 }
 
@@ -587,46 +608,150 @@ void MainComponent::resetSettings() {
     graph.repaint();
 }
 
-bool MainComponent::useNativeFileChooser() const {
+void MainComponent::updateLibraryLabel() {
    #if JUCE_ANDROID
-    return false;
+    const auto name = drumkick::storedLibraryDisplayName(settings);
+    folderLabel.setText(name.isNotEmpty() ? name + "  (only this folder is accessible)"
+                                          : "No folder selected",
+                        juce::dontSendNotification);
    #else
-    return true;
+    folderLabel.setText(drumkick::storedLibraryDisplayName(settings), juce::dontSendNotification);
    #endif
 }
 
-juce::File MainComponent::getSessionsDirectory() const {
-    return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
-        .getChildFile("sessions");
-}
+void MainComponent::initialiseLibrary() {
+    updateLibraryLabel();
 
-juce::File MainComponent::rememberedSessionDirectory() const {
-    const auto saved = settings.getValue("sessionDirectory", "");
-
-    if (saved.isNotEmpty()) {
-        juce::File dir(saved);
-
-        if (dir.isDirectory())
-            return dir;
+    if (! drumkick::hasStoredLibrary(settings)) {
+        showFirstUseLibraryDialog();
+        return;
     }
 
-    auto dir = getSessionsDirectory();
-    dir.createDirectory();
-    return dir;
+    const auto reference = drumkick::storedLibraryReference(settings);
+    juce::String displayName;
+
+    if (! drumkick::prepareLibraryReference(reference, false, &displayName)) {
+       #if JUCE_ANDROID
+        drumkick::clearStoredLibrary(settings);
+        updateLibraryLabel();
+        juce::Component::SafePointer<MainComponent> safeThis(this);
+        juce::AlertWindow::showMessageBoxAsync(
+            juce::MessageBoxIconType::WarningIcon, "Folder Access Needed",
+            "DrumKick can no longer access its selected folder. Please choose it again.",
+            "OK", &uiRoot);
+        showFirstUseLibraryDialog();
+       #else
+        juce::AlertWindow::showMessageBoxAsync(
+            juce::MessageBoxIconType::WarningIcon, "Folder Error",
+            "Could not use \n" + reference, "OK", &uiRoot);
+       #endif
+    }
+    else if (displayName != drumkick::storedLibraryDisplayName(settings)
+             && drumkick::storedLibraryReference(settings) == reference) {
+        settings.setValue("libraryTreeName", displayName);
+        settings.saveIfNeeded();
+        updateLibraryLabel();
+    }
 }
 
-void MainComponent::rememberSessionDirectoryOf(const juce::File& file) {
-    const auto parent = file.getParentDirectory();
+void MainComponent::showFirstUseLibraryDialog() {
+   #if JUCE_ANDROID
+    chooseLibraryDirectory(true);
+   #else
+    const auto defaultDir = drumkick::defaultLibraryDirectory();
+    juce::Component::SafePointer<MainComponent> safeThis(this);
+    juce::AlertWindow::showOkCancelBox(
+        juce::MessageBoxIconType::QuestionIcon,
+        "DrumKick Files Folder",
+        "Choose where DrumKick stores sessions, patterns and kits.\nDefault: "
+            + defaultDir.getFullPathName(),
+        "Choose Folder...", "Use Default", &uiRoot,
+        juce::ModalCallbackFunction::create([safeThis, defaultDir](int result) {
+            if (safeThis == nullptr)
+                return;
 
-    if (parent == juce::File())
+            if (result != 0)
+                safeThis->chooseLibraryDirectory(true);
+            else {
+                const auto path = defaultDir.getFullPathName();
+                safeThis->applyLibraryReference(path, path, true);
+            }
+        }));
+   #endif
+}
+
+void MainComponent::chooseLibraryDirectory(bool copySamples) {
+   #if JUCE_ANDROID
+    juce::Component::SafePointer<MainComponent> safeThis(this);
+    juce::AlertWindow::showOkCancelBox(
+        juce::MessageBoxIconType::QuestionIcon,
+        "DrumKick Files Folder",
+        "Android will ask you to select a folder for DrumKick. DrumKick can only access the folder you select, for example Documents/DrumKit. Inside it, DrumKick creates Sessions, Patterns and Kits.",
+        "Choose Folder...", "Cancel", &uiRoot,
+        juce::ModalCallbackFunction::create([safeThis, copySamples](int result) {
+            if (safeThis != nullptr && result != 0)
+                safeThis->launchLibraryDirectoryChooser(copySamples);
+        }));
+   #else
+    launchLibraryDirectoryChooser(copySamples);
+   #endif
+}
+
+void MainComponent::launchLibraryDirectoryChooser(bool copySamples) {
+    juce::Component::SafePointer<MainComponent> safeThis(this);
+    drumkick::chooseLibraryFolder(
+        settings, this, sessionFileChooser,
+        [safeThis, copySamples](const juce::String& reference) {
+            if (safeThis == nullptr)
+                return;
+
+            if (reference.isEmpty()) {
+               #if ! JUCE_ANDROID
+                if (copySamples) {
+                    const auto defaultDir = drumkick::defaultLibraryDirectory();
+                    const auto path = defaultDir.getFullPathName();
+                    safeThis->applyLibraryReference(path, path, true);
+                }
+               #endif
+                return;
+            }
+
+            juce::String displayName;
+
+            if (! drumkick::prepareLibraryReference(reference, copySamples, &displayName)) {
+                drumkick::releaseLibraryReference(reference);
+                juce::AlertWindow::showMessageBoxAsync(
+                    juce::MessageBoxIconType::WarningIcon, "Folder Error",
+                    "Could not create or write to the selected folder.", "OK",
+                    safeThis.getComponent());
+                return;
+            }
+
+            safeThis->applyLibraryReference(reference, displayName, false);
+        });
+}
+
+void MainComponent::applyLibraryReference(const juce::String& reference,
+                                          const juce::String& displayName, bool copySamples) {
+    if (! drumkick::prepareLibraryReference(reference, copySamples)) {
+        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+                                               "Folder Error",
+                                               "Could not create or write to the selected folder.",
+                                               "OK", &uiRoot);
         return;
+    }
 
-    settings.setValue("sessionDirectory", parent.getFullPathName());
-    settings.saveIfNeeded();
+    juce::String actualName = displayName;
+
+    if (actualName.isEmpty())
+        drumkick::prepareLibraryReference(reference, false, &actualName);
+
+    drumkick::storeLibraryReference(settings, reference, actualName);
+    updateLibraryLabel();
 }
 
 void MainComponent::saveSession() {
-    if (currentSessionFile == juce::File()) {
+    if (! currentSessionFile.isValid()) {
         chooseSaveAsSession();
         return;
     }
@@ -634,75 +759,61 @@ void MainComponent::saveSession() {
     saveSessionToFile(currentSessionFile);
 }
 
-void MainComponent::saveSessionToFile(const juce::File& file) {
+void MainComponent::saveSessionToFile(const drumkick::LibraryFile& file) {
     const auto json = graph.serializeSession(static_cast<double>(bpmSlider.getValue()),
                                              metro.beatsPerBar.load(std::memory_order_relaxed),
                                              barsMode);
 
-    if (! file.replaceWithText(json)) {
+    if (! drumkick::writeLibraryFile(file, json)) {
         juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
                                                "Save failed",
-                                               "Could not write " + file.getFileName(),
+                                               "Could not write " + file.name,
                                                "OK", this);
         return;
     }
 
     currentSessionFile = file;
-    loadedSessionFileName = file.getFileName();
+    loadedSessionFileName = file.name;
     updateWindowTitle();
     updateFilesLabel();
 }
 
 void MainComponent::chooseSaveAsSession() {
-    const auto dir = rememberedSessionDirectory();
     const auto name = juce::Time::getCurrentTime().formatted("%Y%m%d_%H%M%S") + ".drumsess";
-    sessionFileChooser = std::make_unique<juce::FileChooser>("Save session", dir.getChildFile(name),
-                                                             "*.drumsess", useNativeFileChooser(),
-                                                             false, this);
     juce::Component::SafePointer<MainComponent> safeThis(this);
-    sessionFileChooser->launchAsync(juce::FileBrowserComponent::saveMode
-                                        | juce::FileBrowserComponent::canSelectFiles
-                                        | juce::FileBrowserComponent::warnAboutOverwriting,
-                                    [safeThis](const juce::FileChooser& chooser) {
-                                        if (safeThis == nullptr)
-                                            return;
+    drumkick::chooseLibraryFile(
+        settings, "Sessions", true, name, ".drumsess", this, sessionFileChooser,
+        [safeThis](drumkick::LibraryFile file) {
+            if (safeThis == nullptr || ! file.isValid())
+                return;
 
-                                        auto file = chooser.getResult();
-
-                                        if (file == juce::File())
-                                            return;
-
-                                        if (file.getFileExtension().isEmpty())
-                                            file = file.withFileExtension(".drumsess");
-
-                                        safeThis->rememberSessionDirectoryOf(file);
-                                        safeThis->saveSessionToFile(file);
-                                    });
+            safeThis->saveSessionToFile(file);
+        });
 }
 
 void MainComponent::chooseLoadSessionFile() {
-    const auto dir = rememberedSessionDirectory();
-    sessionFileChooser = std::make_unique<juce::FileChooser>("Load session", dir, "*.drumsess",
-                                                             useNativeFileChooser(), false, this);
     juce::Component::SafePointer<MainComponent> safeThis(this);
-    sessionFileChooser->launchAsync(juce::FileBrowserComponent::openMode
-                                        | juce::FileBrowserComponent::canSelectFiles,
-                                    [safeThis](const juce::FileChooser& chooser) {
-                                        if (safeThis == nullptr)
-                                            return;
+    drumkick::chooseLibraryFile(
+        settings, "Sessions", false, {}, ".drumsess", this, sessionFileChooser,
+        [safeThis](drumkick::LibraryFile file) {
+            if (safeThis == nullptr || ! drumkick::libraryFileExists(file))
+                return;
 
-                                        const auto file = chooser.getResult();
-
-                                        if (! file.existsAsFile())
-                                            return;
-
-                                        safeThis->rememberSessionDirectoryOf(file);
-                                        safeThis->loadSessionFile(file);
-                                    });
+            safeThis->loadSessionFile(file);
+        });
 }
 
-void MainComponent::loadSessionFile(const juce::File& file) {
-    const auto text = file.loadFileAsString();
+void MainComponent::loadSessionFile(const drumkick::LibraryFile& file) {
+    juce::String text;
+
+    if (! drumkick::readLibraryFile(file, text)) {
+        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
+                                               "Load failed",
+                                               "Could not read " + file.name,
+                                               "OK", this);
+        return;
+    }
+
     double loadedBpm = 120.0;
     int loadedMeter = 4;
     bool loadedBars = true;
@@ -715,7 +826,7 @@ void MainComponent::loadSessionFile(const juce::File& file) {
     if (! graph.loadSession(text, loadedBpm, loadedMeter, loadedBars)) {
         juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon,
                                                "Load failed",
-                                               "Could not read " + file.getFileName(),
+                                               "Could not read " + file.name,
                                                "OK", this);
         return;
     }
@@ -733,9 +844,9 @@ void MainComponent::loadSessionFile(const juce::File& file) {
 
     currentSessionFile = file;
     lastReadSessionFile = file;
-    settings.setValue("lastReadSessionFile", file.getFullPathName());
+    settings.setValue("lastReadSessionFile", file.reference);
     settings.saveIfNeeded();
-    loadedSessionFileName = file.getFileName();
+    loadedSessionFileName = file.name;
     updateWindowTitle();
     updateFilesLabel();
     updateGraphGrid();

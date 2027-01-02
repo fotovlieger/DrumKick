@@ -250,13 +250,17 @@ public:
 class OptionsDialog : public juce::Component {
 public:
     OptionsDialog(juce::TextButton& meter, juce::TextButton& axis, juce::TextButton& reset,
-                  juce::TextButton& grid, juce::Slider& audioTrim, juce::Slider& midiDelay)
+                  juce::TextButton& grid, juce::TextButton& folder, juce::Label& folderPath,
+                  juce::Slider& audioTrim, juce::Slider& midiDelay)
         : meterButton(meter), axisButton(axis), resetButton(reset), gridButton(grid),
+          folderButton(folder), folderLabel(folderPath),
           audioTrimSlider(audioTrim), midiDelaySlider(midiDelay) {
         addAndMakeVisible(meterButton);
         addAndMakeVisible(axisButton);
         addAndMakeVisible(gridButton);
         addAndMakeVisible(resetButton);
+        addAndMakeVisible(folderButton);
+        addAndMakeVisible(folderLabel);
         audioTrimLabel.setText("Audio trim", juce::dontSendNotification);
         midiDelayLabel.setText("MIDI delay", juce::dontSendNotification);
         for (auto* label : { &audioTrimLabel, &midiDelayLabel }) {
@@ -301,6 +305,7 @@ public:
         g.setColour(mutedTextColour);
         g.setFont(juce::FontOptions(12.0f));
         g.drawText("Timing", sectionTiming, juce::Justification::centredLeft);
+        g.drawText("Files", sectionFiles, juce::Justification::centredLeft);
         g.drawText("Audio & MIDI", sectionAudio, juce::Justification::centredLeft);
         g.drawText("Reset", sectionReset, juce::Justification::centredLeft);
         g.setColour(borderColour);
@@ -308,11 +313,13 @@ public:
                              static_cast<float>(panel.getRight() - 18));
         g.drawHorizontalLine(dividerY2, static_cast<float>(panel.getX() + 18),
                              static_cast<float>(panel.getRight() - 18));
+        g.drawHorizontalLine(dividerY3, static_cast<float>(panel.getX() + 18),
+                             static_cast<float>(panel.getRight() - 18));
     }
 
     void resized() override {
         const int panelWidth = juce::jmin(juce::jmax(240, getWidth() - 40), 360);
-        panel = getLocalBounds().withSizeKeepingCentre(panelWidth, 480);
+        panel = getLocalBounds().withSizeKeepingCentre(panelWidth, 588);
         auto area = panel.reduced(18);
         titleArea = area.removeFromTop(28);
         area.removeFromTop(8);
@@ -337,12 +344,21 @@ public:
         dividerY1 = area.getY();
         area.removeFromTop(10);
 
+        sectionFiles = area.removeFromTop(18);
+        area.removeFromTop(4);
+        folderLabel.setBounds(area.removeFromTop(22));
+        area.removeFromTop(4);
+        place(folderButton);
+        area.removeFromTop(2);
+        dividerY2 = area.getY();
+        area.removeFromTop(10);
+
         sectionAudio = area.removeFromTop(18);
         area.removeFromTop(4);
         placeSlider(audioTrimLabel, audioTrimSlider);
         placeSlider(midiDelayLabel, midiDelaySlider);
         area.removeFromTop(2);
-        dividerY2 = area.getY();
+        dividerY3 = area.getY();
         area.removeFromTop(10);
 
         sectionReset = area.removeFromTop(18);
@@ -361,6 +377,8 @@ private:
     juce::TextButton& axisButton;
     juce::TextButton& resetButton;
     juce::TextButton& gridButton;
+    juce::TextButton& folderButton;
+    juce::Label& folderLabel;
     juce::Slider& audioTrimSlider;
     juce::Slider& midiDelaySlider;
     juce::Label audioTrimLabel;
@@ -369,10 +387,12 @@ private:
     juce::Rectangle<int> panel;
     juce::Rectangle<int> titleArea;
     juce::Rectangle<int> sectionTiming;
+    juce::Rectangle<int> sectionFiles;
     juce::Rectangle<int> sectionAudio;
     juce::Rectangle<int> sectionReset;
     int dividerY1 = 0;
     int dividerY2 = 0;
+    int dividerY3 = 0;
 };
 
 class SessionDialog : public juce::Component {

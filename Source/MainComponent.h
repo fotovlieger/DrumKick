@@ -17,7 +17,7 @@
 #include "UiComponents.h"
 
 #ifndef JUCE_APPLICATION_VERSION_STRING
-#define JUCE_APPLICATION_VERSION_STRING "0.2.1"
+#define JUCE_APPLICATION_VERSION_STRING "0.2.3"
 #endif
 
 struct MetroState {

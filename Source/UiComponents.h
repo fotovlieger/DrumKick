@@ -487,7 +487,6 @@ public:
         }
 
         okButton.setButtonText(saveMode ? "Save" : "Open");
-        stylePrimaryButton(okButton);
         okButton.onClick = [this] { finish(1); };
         addAndMakeVisible(okButton);
 

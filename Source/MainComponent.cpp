@@ -200,7 +200,6 @@ MainComponent::MainComponent() {
     uiRoot.addChildComponent(optionsDialog);
 
     saveButton.setButtonText("Save");
-    stylePrimaryButton(saveButton);
     saveButton.onClick = [this] {
         sessionDialog.close();
         saveSession();
